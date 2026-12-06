@@ -1389,7 +1389,7 @@ fn stretch_still_bytes(data: &mut Vec<u8>, frames: u64, fps: u32) -> Result<(), 
         .ok_or("这一页太长, 无法改时长")?;
     let new_offset = u32::try_from(new_offset).map_err(|_| "这一页太长, 无法改时长".to_string())?;
     if let Some(rewrite) = rewrites.iter_mut().find(|rewrite| {
-        rewrite.new_bytes.len() >= 8 && rewrite.new_bytes[4..8] == b"stco".as_slice()
+        rewrite.new_bytes.get(4..8) == Some(&b"stco"[..])
     }) {
         let entry = new_offset.to_be_bytes();
         for slot in rewrite.new_bytes[16..].chunks_exact_mut(4) {
@@ -2281,7 +2281,7 @@ mod tests {
             stretch_still_bytes(&mut page, frames, 60).unwrap();
             presented += u64::from(box_u32(&page, b"stsz", 8));
         }
-        assert_eq!(presented, pages.iter().sum());
+        assert_eq!(presented, pages.iter().sum::<u64>());
 
         stretch_still_bytes(&mut file, 1, 60).unwrap();
         assert_eq!(box_u32(&file, b"stts", 8), 17);
