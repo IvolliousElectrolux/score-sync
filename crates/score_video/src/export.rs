@@ -8,8 +8,10 @@
 //! 速度有两条路, 看 sidecar 有没有 `concat` 解复用器:
 //! - 有: 静止段只编码一帧, 这一帧的时长等于「帧数 / fps」; 转场段按帧画.
 //!   各段再 `-c copy` 拼起来. 本机硬件编码器可用时, 静止和转场都交给它.
-//!   硬件不接受 `fps/帧数`, 所以静止帧按导出帧率编一帧, 再把 MP4 里这一帧的
-//!   时长改成这一页的帧数. 硬件失败, 或时长盒对不上, 整条时间轴改用同编码的
+//!   硬件不接受 `fps/帧数`, 所以静止帧按导出帧率编一帧. 码流 VUI 仍是这个帧率.
+//!   只把容器里这一帧的时长拉长的话, 按 VUI 播的 HEVC / AV1 解码器每一页只显示
+//!   一帧, 切页越多画面越偏. 这里把同一帧按导出帧率重复这一页的帧数, 容器和
+//!   码流都是一帧 1/fps. 硬件失败, 或样品表对不上, 整条时间轴改用同编码的
 //!   软件编码器, 静止段直接 `-framerate fps/帧数`. 两套参数不混在同一次拼接里.
 //! - 没有: 仍按帧写入 stdin, 但先转成编码器要的 nv12 / yuv420p, 不再每帧做 RGBA→YUV.
 
@@ -1037,78 +1039,385 @@ fn write_u32(data: &mut [u8], off: usize, value: u32) -> Result<(), String> {
     Ok(())
 }
 
-/// 只递归 moov 这一支. mdat 里的字节不是盒.
-fn walk_timing(
+const MP4_CONTAINERS: [&[u8]; 7] = [
+    b"moov", b"trak", b"mdia", b"minf", b"stbl", b"edts", b"dinf",
+];
+
+struct Mp4Box {
+    start: usize,
+    size: usize,
+    kind: [u8; 4],
+}
+
+impl Mp4Box {
+    fn payload(&self) -> usize {
+        self.start + 8
+    }
+
+    fn end(&self) -> usize {
+        self.start + self.size
+    }
+}
+
+fn each_box(
     data: &[u8],
     start: usize,
     end: usize,
-    slots: &mut [Option<usize>; 5],
+    visit: &mut dyn FnMut(Mp4Box) -> Result<(), String>,
 ) -> Result<(), String> {
-    const NAMES: [&[u8]; 5] = [b"mvhd", b"mdhd", b"tkhd", b"elst", b"stts"];
-    const CONTAINERS: [&[u8]; 6] = [b"moov", b"trak", b"mdia", b"minf", b"stbl", b"edts"];
     let mut cursor = start;
     while cursor + 8 <= end {
         let size = read_u32(data, cursor)? as usize;
         if size < 8 || cursor + size > end {
             return Err("MP4 盒尺寸不对".to_string());
         }
-        let kind = &data[cursor + 4..cursor + 8];
-        let payload = cursor + 8;
-        let next = cursor + size;
-        if let Some(index) = NAMES.iter().position(|name| *name == kind) {
-            if slots[index].is_some() {
-                return Err("MP4 时长盒重复".to_string());
-            }
-            slots[index] = Some(payload);
-        } else if CONTAINERS.iter().any(|name| *name == kind) {
-            walk_timing(data, payload, next, slots)?;
+        let mut kind = [0u8; 4];
+        kind.copy_from_slice(&data[cursor + 4..cursor + 8]);
+        let boxed = Mp4Box {
+            start: cursor,
+            size,
+            kind,
+        };
+        let next = boxed.end();
+        visit(boxed)?;
+        if MP4_CONTAINERS
+            .iter()
+            .any(|name| *name == kind.as_slice())
+        {
+            each_box(data, cursor + 8, next, visit)?;
         }
         cursor = next;
+    }
+    if cursor != end {
+        return Err("MP4 盒尺寸不对".to_string());
     }
     Ok(())
 }
 
-/// 硬件编码器拒收 `fps/帧数`, 静止段按导出帧率只编一帧, 包时长仍是 1/fps.
-/// 这里把这一帧改成「帧数 / fps」, 和软件路径那一帧的时长对齐:
-/// stts / mdhd 用媒体时间刻度, mvhd / tkhd / elst 用电影时间刻度并向上取整.
-fn stretch_still_bytes(data: &mut [u8], frames: u64, fps: u32) -> Result<(), String> {
+fn find_box(data: &[u8], kind: &[u8; 4]) -> Result<Mp4Box, String> {
+    let mut found = None;
+    each_box(data, 0, data.len(), &mut |boxed| {
+        if &boxed.kind == kind {
+            if found.is_some() {
+                return Err("MP4 时长盒重复".to_string());
+            }
+            found = Some(boxed);
+        }
+        Ok(())
+    })?;
+    found.ok_or_else(|| "MP4 缺少时长盒".to_string())
+}
+
+fn find_box_opt(data: &[u8], kind: &[u8; 4]) -> Result<Option<Mp4Box>, String> {
+    let mut found = None;
+    each_box(data, 0, data.len(), &mut |boxed| {
+        if &boxed.kind == kind {
+            if found.is_some() {
+                return Err("MP4 时长盒重复".to_string());
+            }
+            found = Some(boxed);
+        }
+        Ok(())
+    })?;
+    Ok(found)
+}
+
+/// 祖先盒的 size 字段位置. `inner` 是被改写的盒起点, 它自己不算在内.
+fn ancestor_size_positions(data: &[u8], inner: usize) -> Result<Vec<usize>, String> {
+    fn walk(
+        data: &[u8],
+        start: usize,
+        end: usize,
+        inner: usize,
+        out: &mut Vec<usize>,
+    ) -> Result<(), String> {
+        let mut cursor = start;
+        while cursor + 8 <= end {
+            let size = read_u32(data, cursor)? as usize;
+            if size < 8 || cursor + size > end {
+                return Err("MP4 盒尺寸不对".to_string());
+            }
+            if cursor < inner && inner < cursor + size {
+                out.push(cursor);
+                let kind = &data[cursor + 4..cursor + 8];
+                if MP4_CONTAINERS.iter().any(|name| *name == kind) {
+                    walk(data, cursor + 8, cursor + size, inner, out)?;
+                }
+                return Ok(());
+            }
+            cursor += size;
+        }
+        Ok(())
+    }
+    let mut out = Vec::new();
+    walk(data, 0, data.len(), inner, &mut out)?;
+    Ok(out)
+}
+
+struct BoxRewrite {
+    start: usize,
+    old_len: usize,
+    new_bytes: Vec<u8>,
+}
+
+fn apply_rewrites(data: &mut Vec<u8>, mut rewrites: Vec<BoxRewrite>) -> Result<(), String> {
+    rewrites.sort_by_key(|rewrite| std::cmp::Reverse(rewrite.start));
+    for rewrite in rewrites {
+        let delta = rewrite.new_bytes.len() as i64 - rewrite.old_len as i64;
+        let ancestors = ancestor_size_positions(data, rewrite.start)?;
+        data.splice(
+            rewrite.start..rewrite.start + rewrite.old_len,
+            rewrite.new_bytes,
+        );
+        if delta == 0 {
+            continue;
+        }
+        for pos in ancestors {
+            let grown = read_u32(data, pos)? as i64 + delta;
+            if !(8..i64::from(u32::MAX)).contains(&grown) {
+                return Err("这一页太长, 无法改时长".to_string());
+            }
+            write_u32(data, pos, grown as u32)?;
+        }
+    }
+    Ok(())
+}
+
+fn version0(data: &[u8], boxed: &Mp4Box, payload_need: usize) -> Result<(), String> {
+    if boxed.size < 8 + payload_need || data[boxed.payload()] != 0 {
+        return Err("MP4 时长盒版本不受支持".to_string());
+    }
+    Ok(())
+}
+
+fn flags_of(data: &[u8], payload: usize) -> [u8; 4] {
+    let mut flags = [0u8; 4];
+    flags.copy_from_slice(&data[payload..payload + 4]);
+    flags
+}
+
+fn u32_repeat_box(kind: &[u8; 4], flags: [u8; 4], count: u32, entry: u32) -> Result<Vec<u8>, String> {
+    let entries = usize::try_from(count).map_err(|_| "这一页太长, 无法改时长".to_string())?;
+    let size = 16usize
+        .checked_add(entries.checked_mul(4).ok_or("这一页太长, 无法改时长")?)
+        .ok_or("这一页太长, 无法改时长")?;
+    let size_u32 = u32::try_from(size).map_err(|_| "这一页太长, 无法改时长".to_string())?;
+    let mut out = Vec::with_capacity(size);
+    out.extend_from_slice(&size_u32.to_be_bytes());
+    out.extend_from_slice(kind);
+    out.extend_from_slice(&flags);
+    out.extend_from_slice(&count.to_be_bytes());
+    let bytes = entry.to_be_bytes();
+    for _ in 0..entries {
+        out.extend_from_slice(&bytes);
+    }
+    Ok(out)
+}
+
+fn stss_box(flags: [u8; 4], frames: u32) -> Result<Vec<u8>, String> {
+    let entries = usize::try_from(frames).map_err(|_| "这一页太长, 无法改时长".to_string())?;
+    let size = 16usize
+        .checked_add(entries.checked_mul(4).ok_or("这一页太长, 无法改时长")?)
+        .ok_or("这一页太长, 无法改时长")?;
+    let size_u32 = u32::try_from(size).map_err(|_| "这一页太长, 无法改时长".to_string())?;
+    let mut out = Vec::with_capacity(size);
+    out.extend_from_slice(&size_u32.to_be_bytes());
+    out.extend_from_slice(b"stss");
+    out.extend_from_slice(&flags);
+    out.extend_from_slice(&frames.to_be_bytes());
+    for sample in 1..=frames {
+        out.extend_from_slice(&sample.to_be_bytes());
+    }
+    Ok(out)
+}
+
+fn stsz_table_box(flags: [u8; 4], frames: u32, sample_size: u32) -> Result<Vec<u8>, String> {
+    let entries = usize::try_from(frames).map_err(|_| "这一页太长, 无法改时长".to_string())?;
+    let size = 20usize
+        .checked_add(entries.checked_mul(4).ok_or("这一页太长, 无法改时长")?)
+        .ok_or("这一页太长, 无法改时长")?;
+    let size_u32 = u32::try_from(size).map_err(|_| "这一页太长, 无法改时长".to_string())?;
+    let mut out = Vec::with_capacity(size);
+    out.extend_from_slice(&size_u32.to_be_bytes());
+    out.extend_from_slice(b"stsz");
+    out.extend_from_slice(&flags);
+    out.extend_from_slice(&0u32.to_be_bytes());
+    out.extend_from_slice(&frames.to_be_bytes());
+    let bytes = sample_size.to_be_bytes();
+    for _ in 0..entries {
+        out.extend_from_slice(&bytes);
+    }
+    Ok(out)
+}
+
+/// 硬件静止段按导出帧率编了一帧, 码流 VUI 里这一帧就是 1/fps.
+/// 把样品时长改成整页, 容器是对的, 但按 VUI 计时的 HEVC / AV1 解码器每页只显示
+/// 一帧, 切一次页就再偏一截. 这里不改码流, 把同一偏移的样品重复 `frames` 次,
+/// 每次仍是 1/fps, 两条时钟都盖住这一页.
+///
+/// stts / stsz / stco 记样品个数, mdhd 用媒体时间刻度, mvhd / tkhd / elst 用电影
+/// 时间刻度并向上取整.
+fn stretch_still_bytes(data: &mut Vec<u8>, frames: u64, fps: u32) -> Result<(), String> {
     if frames <= 1 {
         return Ok(());
     }
     let frames_u32 = u32::try_from(frames).map_err(|_| "这一页太长, 无法改时长".to_string())?;
-    let mut slots = [None; 5];
-    walk_timing(data, 0, data.len(), &mut slots)?;
-    let [mvhd, mdhd, tkhd, elst, stts] = slots;
-    let (Some(mvhd), Some(mdhd), Some(tkhd), Some(elst), Some(stts)) =
-        (mvhd, mdhd, tkhd, elst, stts)
-    else {
-        return Err("MP4 缺少时长盒".to_string());
-    };
-    for (at, need) in [(mvhd, 20), (mdhd, 20), (tkhd, 24), (elst, 16), (stts, 16)] {
-        if data.len() < at + need || data[at] != 0 {
-            return Err("MP4 时长盒版本不受支持".to_string());
-        }
-    }
-    if read_u32(data, mdhd + 12)? != fps {
+    let mvhd = find_box(data, b"mvhd")?;
+    let mdhd = find_box(data, b"mdhd")?;
+    let tkhd = find_box(data, b"tkhd")?;
+    let elst = find_box(data, b"elst")?;
+    let stts = find_box(data, b"stts")?;
+    let stsc = find_box(data, b"stsc")?;
+    let stsz = find_box(data, b"stsz")?;
+    let stco = find_box(data, b"stco")?;
+    let ctts = find_box_opt(data, b"ctts")?;
+    let stss = find_box_opt(data, b"stss")?;
+    let stbl = find_box(data, b"stbl")?;
+    version0(data, &mvhd, 20)?;
+    version0(data, &mdhd, 20)?;
+    version0(data, &tkhd, 24)?;
+    version0(data, &elst, 16)?;
+    version0(data, &stts, 16)?;
+    version0(data, &stsc, 16)?;
+    version0(data, &stsz, 12)?;
+    version0(data, &stco, 12)?;
+    if read_u32(data, mdhd.payload() + 12)? != fps {
         return Err("静止段的时间刻度不是导出帧率".to_string());
     }
-    if read_u32(data, stts + 4)? != 1
-        || read_u32(data, stts + 8)? != 1
-        || read_u32(data, stts + 12)? != 1
+    if read_u32(data, stts.payload() + 4)? != 1
+        || read_u32(data, stts.payload() + 8)? != 1
+        || read_u32(data, stts.payload() + 12)? != 1
     {
         return Err("静止段不是单帧, 不改时长".to_string());
     }
-    if read_u32(data, elst + 4)? != 1 || read_u32(data, elst + 12)? != 0 {
+    if read_u32(data, elst.payload() + 4)? != 1 || read_u32(data, elst.payload() + 12)? != 0 {
         return Err("编辑列表不是单段, 不改时长".to_string());
     }
-    let movie_ts = u64::from(read_u32(data, mvhd + 12)?);
+    if read_u32(data, stsc.payload() + 4)? != 1
+        || read_u32(data, stsc.payload() + 8)? != 1
+        || read_u32(data, stsc.payload() + 12)? != 1
+    {
+        return Err("静止段的样品表无法按帧重复".to_string());
+    }
+    let sample_size_field = read_u32(data, stsz.payload() + 4)?;
+    let sample_count = read_u32(data, stsz.payload() + 8)?;
+    if sample_count != 1 {
+        return Err("静止段不是单帧, 不改时长".to_string());
+    }
+    let table_size = if sample_size_field == 0 {
+        version0(data, &stsz, 16)?;
+        read_u32(data, stsz.payload() + 12)?
+    } else {
+        0
+    };
+    if read_u32(data, stco.payload() + 4)? != 1 {
+        return Err("静止段不是单帧, 不改时长".to_string());
+    }
+    let chunk_offset = read_u32(data, stco.payload() + 8)?;
+    if let Some(ctts) = &ctts {
+        version0(data, ctts, 16)?;
+        if read_u32(data, ctts.payload() + 4)? != 1 || read_u32(data, ctts.payload() + 8)? != 1 {
+            return Err("静止段的样品表无法按帧重复".to_string());
+        }
+    }
+    if let Some(stss) = &stss {
+        version0(data, stss, 12)?;
+        if read_u32(data, stss.payload() + 4)? != 1 || read_u32(data, stss.payload() + 8)? != 1 {
+            return Err("静止段的样品表无法按帧重复".to_string());
+        }
+    }
+    const STBL_KNOWN: [&[u8]; 8] = [
+        b"stsd", b"stts", b"stss", b"ctts", b"stsc", b"stsz", b"stco", b"co64",
+    ];
+    let mut cursor = stbl.payload();
+    while cursor + 8 <= stbl.end() {
+        let size = read_u32(data, cursor)? as usize;
+        if size < 8 || cursor + size > stbl.end() {
+            return Err("MP4 盒尺寸不对".to_string());
+        }
+        let kind = &data[cursor + 4..cursor + 8];
+        if kind == b"co64" {
+            return Err("静止段的样品表无法按帧重复".to_string());
+        }
+        if !STBL_KNOWN.iter().any(|name| *name == kind) {
+            return Err("静止段的样品表无法按帧重复".to_string());
+        }
+        cursor += size;
+    }
+    if cursor != stbl.end() {
+        return Err("MP4 盒尺寸不对".to_string());
+    }
+
+    let mut shift = 0u64;
+    let mut rewrites = Vec::new();
+    let consider = |shift: &mut u64, start: usize, old_len: usize, delta: u64| {
+        if u64::from(chunk_offset) >= (start + old_len) as u64 {
+            *shift += delta;
+        }
+    };
+    let stco_box = u32_repeat_box(b"stco", flags_of(data, stco.payload()), frames_u32, 0)?;
+    let stco_delta = stco_box.len() as u64 - stco.size as u64;
+    consider(&mut shift, stco.start, stco.size, stco_delta);
+    // 偏移先占位, 等知道 mdat 会不会被后面的插入挤开再填.
+    rewrites.push(BoxRewrite {
+        start: stco.start,
+        old_len: stco.size,
+        new_bytes: stco_box,
+    });
+    if sample_size_field == 0 {
+        let rebuilt = stsz_table_box(flags_of(data, stsz.payload()), frames_u32, table_size)?;
+        let delta = rebuilt.len() as u64 - stsz.size as u64;
+        consider(&mut shift, stsz.start, stsz.size, delta);
+        rewrites.push(BoxRewrite {
+            start: stsz.start,
+            old_len: stsz.size,
+            new_bytes: rebuilt,
+        });
+    }
+    if let Some(stss) = &stss {
+        let rebuilt = stss_box(flags_of(data, stss.payload()), frames_u32)?;
+        let delta = rebuilt.len() as u64 - stss.size as u64;
+        consider(&mut shift, stss.start, stss.size, delta);
+        rewrites.push(BoxRewrite {
+            start: stss.start,
+            old_len: stss.size,
+            new_bytes: rebuilt,
+        });
+    }
+    let new_offset = u64::from(chunk_offset)
+        .checked_add(shift)
+        .ok_or("这一页太长, 无法改时长")?;
+    let new_offset = u32::try_from(new_offset).map_err(|_| "这一页太长, 无法改时长".to_string())?;
+    if let Some(rewrite) = rewrites.iter_mut().find(|rewrite| {
+        rewrite.new_bytes.len() >= 8 && rewrite.new_bytes[4..8] == b"stco".as_slice()
+    }) {
+        let entry = new_offset.to_be_bytes();
+        for slot in rewrite.new_bytes[16..].chunks_exact_mut(4) {
+            slot.copy_from_slice(&entry);
+        }
+    }
+    apply_rewrites(data, rewrites)?;
+
+    let movie_ts = u64::from(read_u32(data, find_box(data, b"mvhd")?.payload() + 12)?);
     let movie_dur = movie_duration_ticks(frames, movie_ts, u64::from(fps))
         .ok_or("这一页的时长超出 MP4 能写下的范围")?;
-    write_u32(data, stts + 12, frames_u32)?;
-    write_u32(data, mdhd + 16, frames_u32)?;
-    write_u32(data, mvhd + 16, movie_dur)?;
-    write_u32(data, tkhd + 20, movie_dur)?;
-    write_u32(data, elst + 8, movie_dur)?;
+    let stts = find_box(data, b"stts")?;
+    write_u32(data, stts.payload() + 8, frames_u32)?;
+    let stsz = find_box(data, b"stsz")?;
+    write_u32(data, stsz.payload() + 8, frames_u32)?;
+    write_u32(data, find_box(data, b"mdhd")?.payload() + 16, frames_u32)?;
+    write_u32(data, find_box(data, b"mvhd")?.payload() + 16, movie_dur)?;
+    write_u32(data, find_box(data, b"tkhd")?.payload() + 20, movie_dur)?;
+    write_u32(data, find_box(data, b"elst")?.payload() + 8, movie_dur)?;
+    if find_box_opt(data, b"ctts")?.is_some() {
+        let ctts = find_box(data, b"ctts")?;
+        write_u32(data, ctts.payload() + 8, frames_u32)?;
+    }
+    each_box(data, 0, data.len(), &mut |_| Ok(()))?;
+    let stco = find_box(data, b"stco")?;
+    if read_u32(data, stco.payload() + 4)? != frames_u32 {
+        return Err("静止段的样品表无法按帧重复".to_string());
+    }
     Ok(())
 }
 
@@ -1228,8 +1537,6 @@ fn held_segment_args(
             os("libx265"),
             os("-preset"),
             os("medium"),
-            os("-tune"),
-            os("stillimage"),
             os("-tag:v"),
             os("hvc1"),
             os("-x265-params"),
@@ -1833,6 +2140,8 @@ pub fn export_async(
 mod tests {
     use super::*;
     use crate::model::VideoClip;
+    use std::io::Write;
+    use std::process::{Command, Stdio};
     use uuid::Uuid;
 
     fn clip(gid: &str, start: f64, end: f64) -> VideoClip {
@@ -1918,10 +2227,21 @@ mod tests {
         payload
     }
 
-    #[test]
-    fn stretch_one_hardware_frame_to_the_page_length() {
+    fn box_u32(data: &[u8], kind: &[u8; 4], rel: usize) -> u32 {
+        let at = data.windows(4).position(|w| w == kind.as_slice()).unwrap();
+        u32::from_be_bytes(data[at + 4 + rel..at + 8 + rel].try_into().unwrap())
+    }
+
+    /// 一帧硬件静止段: 时间刻度是导出帧率, 样品时长 1, 块偏移由调用方给定.
+    fn hardware_still(chunk_offset: u32) -> Vec<u8> {
         let stts = mp4_box(b"stts", &timing_payload(16, &[(4, 1), (8, 1), (12, 1)]));
-        let stbl = mp4_box(b"stbl", &stts);
+        let stsc = mp4_box(
+            b"stsc",
+            &timing_payload(20, &[(4, 1), (8, 1), (12, 1), (16, 1)]),
+        );
+        let stsz = mp4_box(b"stsz", &timing_payload(12, &[(4, 16), (8, 1)]));
+        let stco = mp4_box(b"stco", &timing_payload(12, &[(4, 1), (8, chunk_offset)]));
+        let stbl = mp4_box(b"stbl", &[stts, stsc, stsz, stco].concat());
         let minf = mp4_box(b"minf", &stbl);
         let mdhd = mp4_box(b"mdhd", &timing_payload(24, &[(12, 60), (16, 1)]));
         let mdia = mp4_box(b"mdia", &[mdhd, minf].concat());
@@ -1930,28 +2250,247 @@ mod tests {
         let tkhd = mp4_box(b"tkhd", &timing_payload(84, &[(20, 17)]));
         let trak = mp4_box(b"trak", &[tkhd, edts, mdia].concat());
         let mvhd = mp4_box(b"mvhd", &timing_payload(100, &[(12, 1000), (16, 17)]));
-        let mut file = mp4_box(b"moov", &[mvhd, trak].concat());
+        mp4_box(b"moov", &[mvhd, trak].concat())
+    }
 
+    #[test]
+    fn stretch_repeats_the_still_so_vui_clock_matches_the_page() {
+        // 编码器按 60 fps 写了一帧, VUI 里这一帧是 1/60 秒. 只把 delta 拉成 17
+        // 时, 容器盖住 17/60 秒, 按 VUI 播却只有 1/60 秒. 切页一多, 画面就往前窜.
+        let mut file = hardware_still(44);
         stretch_still_bytes(&mut file, 17, 60).unwrap();
-        fn field(data: &[u8], kind: &[u8; 4], rel: usize) -> u32 {
-            let at = data.windows(4).position(|w| w == kind.as_slice()).unwrap();
-            u32::from_be_bytes(data[at + 4 + rel..at + 8 + rel].try_into().unwrap())
+        assert_eq!(box_u32(&file, b"stts", 8), 17);
+        assert_eq!(box_u32(&file, b"stts", 12), 1);
+        assert_eq!(box_u32(&file, b"stsz", 8), 17);
+        assert_eq!(box_u32(&file, b"stco", 4), 17);
+        assert_eq!(box_u32(&file, b"mdhd", 16), 17);
+        assert_eq!(box_u32(&file, b"mvhd", 16), 284);
+        assert_eq!(box_u32(&file, b"tkhd", 20), 284);
+        assert_eq!(box_u32(&file, b"elst", 8), 284);
+        let stco_at = file.windows(4).position(|w| w == b"stco").unwrap();
+        for i in 0..17 {
+            let at = stco_at + 4 + 8 + i * 4;
+            let off = u32::from_be_bytes(file[at..at + 4].try_into().unwrap());
+            assert_eq!(off, 44, "sample {i}");
         }
-        assert_eq!(field(&file, b"stts", 12), 17);
-        assert_eq!(field(&file, b"mdhd", 16), 17);
-        assert_eq!(field(&file, b"mvhd", 16), 284);
-        assert_eq!(field(&file, b"tkhd", 20), 284);
-        assert_eq!(field(&file, b"elst", 8), 284);
+        // 按 VUI 每样品一帧, 多页累加后仍等于时间轴, 不再是「一页一帧」.
+        let pages = [17u64, 23, 7];
+        let mut presented = 0u64;
+        for frames in pages {
+            let mut page = hardware_still(44);
+            stretch_still_bytes(&mut page, frames, 60).unwrap();
+            presented += u64::from(box_u32(&page, b"stsz", 8));
+        }
+        assert_eq!(presented, pages.iter().sum());
 
         stretch_still_bytes(&mut file, 1, 60).unwrap();
-        assert_eq!(field(&file, b"stts", 12), 17);
+        assert_eq!(box_u32(&file, b"stts", 8), 17);
+        assert_eq!(box_u32(&file, b"stts", 12), 1);
 
-        let stts_at = file
-            .windows(4)
-            .position(|w| w == b"stts".as_slice())
-            .unwrap();
+        let stts_at = file.windows(4).position(|w| w == b"stts").unwrap();
         file[stts_at + 4 + 15] = 2;
         assert!(stretch_still_bytes(&mut file, 30, 60).is_err());
+    }
+
+    #[test]
+    fn repeated_still_moves_the_chunk_when_moov_precedes_mdat() {
+        let frames = 17u32;
+        let mut file = hardware_still(0);
+        let payload_at = (file.len() + 8) as u32;
+        let stco_at = file.windows(4).position(|w| w == b"stco").unwrap();
+        file[stco_at + 4 + 8..stco_at + 4 + 12].copy_from_slice(&payload_at.to_be_bytes());
+        file.extend_from_slice(&mp4_box(b"mdat", &[9u8; 32]));
+        stretch_still_bytes(&mut file, u64::from(frames), 60).unwrap();
+        let growth = 4 * (frames - 1);
+        let stco_at = file.windows(4).position(|w| w == b"stco").unwrap();
+        let expect = payload_at + growth;
+        for i in 0..frames {
+            let at = stco_at + 4 + 8 + i as usize * 4;
+            let off = u32::from_be_bytes(file[at..at + 4].try_into().unwrap());
+            assert_eq!(off, expect);
+        }
+    }
+
+    #[test]
+    fn hevc_and_av1_stills_do_not_drift_as_cuts_increase() {
+        if !ffmpeg_available() {
+            eprintln!("skip: ffmpeg missing");
+            return;
+        }
+        let pages = [(16u8, 17u32), (80, 8), (160, 23), (220, 5)];
+        let codecs: &[(&str, &[&str])] = &[
+            (
+                "hevc",
+                &[
+                    "-c:v",
+                    "libx265",
+                    "-preset",
+                    "ultrafast",
+                    "-tag:v",
+                    "hvc1",
+                    "-x265-params",
+                    "bframes=0",
+                    "-crf",
+                    "28",
+                ],
+            ),
+            (
+                "av1",
+                &[
+                    "-c:v",
+                    "libsvtav1",
+                    "-preset",
+                    "12",
+                    "-crf",
+                    "40",
+                    "-svtav1-params",
+                    "keyint=256:scd=0",
+                ],
+            ),
+        ];
+        for (name, codec_args) in codecs {
+            let dir = std::env::temp_dir().join(format!("sv_still_{name}_{}", Uuid::new_v4().simple()));
+            std::fs::create_dir_all(&dir).unwrap();
+            let mut files = Vec::new();
+            let mut encoded = true;
+            for (i, (y, frames)) in pages.iter().enumerate() {
+                let seg = dir.join(format!("s{i}.mp4"));
+                if !encode_flat_still(&seg, *y, codec_args) {
+                    eprintln!("skip: {name} encoder unavailable");
+                    encoded = false;
+                    break;
+                }
+                stretch_still_mp4(&seg, u64::from(*frames), 30).unwrap();
+                let bytes = std::fs::read(&seg).unwrap();
+                assert_eq!(
+                    box_u32(&bytes, b"stsz", 8),
+                    *frames,
+                    "{name} page {i} is one long sample, VUI clock drops the rest"
+                );
+                assert_eq!(box_u32(&bytes, b"stts", 12), 1, "{name} page {i}");
+                files.push(seg);
+            }
+            if !encoded {
+                let _ = std::fs::remove_dir_all(&dir);
+                continue;
+            }
+            let list = dir.join("list.txt");
+            let mut script = String::from("ffconcat version 1.0\n");
+            for file in &files {
+                script.push_str(&format!("file '{}'\n", ffconcat_path(file)));
+            }
+            std::fs::write(&list, script).unwrap();
+            let joined = dir.join("joined.mp4");
+            assert!(
+                run_ff_ok(
+                    &["-y", "-hide_banner", "-loglevel", "error", "-f", "concat", "-safe", "0", "-i"],
+                    &[list.as_os_str(), std::ffi::OsStr::new("-c"), std::ffi::OsStr::new("copy"), joined.as_os_str()],
+                ),
+                "{name} concat"
+            );
+            let raw = decode_yuv420(&joined, 64, 64);
+            let frame = 64 * 64 * 3 / 2;
+            let total: u32 = pages.iter().map(|(_, n)| *n).sum();
+            assert_eq!(raw.len() / frame, total as usize, "{name} frame count");
+            let mut cursor = 0usize;
+            for (i, (y, frames)) in pages.iter().enumerate() {
+                for k in 0..*frames {
+                    let at = (cursor + k as usize) * frame;
+                    let got = raw[at];
+                    assert!(
+                        got.abs_diff(*y) <= 8,
+                        "{name} cut {i} frame {k} Y {got} want {y}"
+                    );
+                }
+                cursor += *frames as usize;
+            }
+            let _ = std::fs::remove_dir_all(&dir);
+        }
+    }
+
+    fn encode_flat_still(path: &Path, y: u8, codec_args: &[&str]) -> bool {
+        let mut yuv = vec![y; 64 * 64];
+        yuv.extend(std::iter::repeat(128u8).take(64 * 64 / 2));
+        let mut cmd = Command::new(ffmpeg_path());
+        cmd.args([
+            "-y",
+            "-hide_banner",
+            "-loglevel",
+            "error",
+            "-framerate",
+            "30",
+            "-f",
+            "rawvideo",
+            "-pix_fmt",
+            "yuv420p",
+            "-s",
+            "64x64",
+            "-i",
+            "-",
+            "-frames:v",
+            "1",
+            "-fps_mode",
+            "passthrough",
+        ])
+        .args(codec_args)
+        .args(["-pix_fmt", "yuv420p", "-video_track_timescale", "30", "-an"])
+        .arg(path)
+        .stdin(Stdio::piped())
+        .stdout(Stdio::null())
+        .stderr(Stdio::null());
+        #[cfg(windows)]
+        {
+            use std::os::windows::process::CommandExt;
+            cmd.creation_flags(0x0800_0000);
+        }
+        let Ok(mut child) = cmd.spawn() else {
+            return false;
+        };
+        let Some(mut stdin) = child.stdin.take() else {
+            return false;
+        };
+        if stdin.write_all(&yuv).is_err() {
+            let _ = child.wait();
+            return false;
+        }
+        drop(stdin);
+        child.wait().map(|s| s.success()).unwrap_or(false)
+    }
+
+    fn run_ff_ok(head: &[&str], tail: &[&std::ffi::OsStr]) -> bool {
+        let mut cmd = Command::new(ffmpeg_path());
+        cmd.args(head).args(tail).stdin(Stdio::null()).stdout(Stdio::null()).stderr(Stdio::null());
+        #[cfg(windows)]
+        {
+            use std::os::windows::process::CommandExt;
+            cmd.creation_flags(0x0800_0000);
+        }
+        cmd.status().map(|s| s.success()).unwrap_or(false)
+    }
+
+    fn decode_yuv420(path: &Path, w: usize, h: usize) -> Vec<u8> {
+        let mut cmd = Command::new(ffmpeg_path());
+        cmd.args([
+            "-hide_banner",
+            "-loglevel",
+            "error",
+            "-i",
+        ])
+        .arg(path)
+        .args(["-vf", "fps=30", "-f", "rawvideo", "-pix_fmt", "yuv420p", "-"])
+        .stdin(Stdio::null())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::null());
+        #[cfg(windows)]
+        {
+            use std::os::windows::process::CommandExt;
+            cmd.creation_flags(0x0800_0000);
+        }
+        let output = cmd.output().expect("decode");
+        assert!(output.status.success(), "decode failed");
+        let frame = w * h * 3 / 2;
+        let n = output.stdout.len() - output.stdout.len() % frame;
+        output.stdout[..n].to_vec()
     }
 
     #[test]

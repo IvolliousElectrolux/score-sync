@@ -148,8 +148,6 @@ pub(crate) fn video_codec_args(codec: VideoCodec, encoder: VideoEncoder, crf: u3
                 "yuv420p",
                 "-preset",
                 "medium",
-                "-tune",
-                "stillimage",
                 "-tag:v",
                 "hvc1",
                 "-x265-params",
@@ -668,6 +666,15 @@ mod tests {
         assert!(args.windows(2).any(|w| w == ["-crf", "18"]));
         assert!(args.iter().any(|a| a == "stillimage"));
         assert!(!args.iter().any(|a| a == "h264_qsv"));
+    }
+
+    #[test]
+    fn hevc_software_does_not_use_the_x264_stillimage_tune() {
+        let args = video_codec_args(VideoCodec::Hevc, VideoEncoder::Software, 18);
+        assert!(args.windows(2).any(|w| w == ["-c:v", "libx265"]));
+        assert!(args.windows(2).any(|w| w == ["-crf", "18"]));
+        assert!(args.iter().any(|a| a.contains("bframes=0")));
+        assert!(!args.iter().any(|a| a == "stillimage"));
     }
 
     #[test]
