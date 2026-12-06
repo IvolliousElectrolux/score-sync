@@ -1405,10 +1405,14 @@ fn stretch_still_bytes(data: &mut Vec<u8>, frames: u64, fps: u32) -> Result<(), 
     write_u32(data, stts.payload() + 8, frames_u32)?;
     let stsz = find_box(data, b"stsz")?;
     write_u32(data, stsz.payload() + 8, frames_u32)?;
-    write_u32(data, find_box(data, b"mdhd")?.payload() + 16, frames_u32)?;
-    write_u32(data, find_box(data, b"mvhd")?.payload() + 16, movie_dur)?;
-    write_u32(data, find_box(data, b"tkhd")?.payload() + 20, movie_dur)?;
-    write_u32(data, find_box(data, b"elst")?.payload() + 8, movie_dur)?;
+    let mdhd = find_box(data, b"mdhd")?;
+    let mvhd = find_box(data, b"mvhd")?;
+    let tkhd = find_box(data, b"tkhd")?;
+    let elst = find_box(data, b"elst")?;
+    write_u32(data, mdhd.payload() + 16, frames_u32)?;
+    write_u32(data, mvhd.payload() + 16, movie_dur)?;
+    write_u32(data, tkhd.payload() + 20, movie_dur)?;
+    write_u32(data, elst.payload() + 8, movie_dur)?;
     if find_box_opt(data, b"ctts")?.is_some() {
         let ctts = find_box(data, b"ctts")?;
         write_u32(data, ctts.payload() + 8, frames_u32)?;
