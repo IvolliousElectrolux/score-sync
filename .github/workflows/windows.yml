@@ -138,12 +138,15 @@ jobs:
             dotnet tool install --global wix --version 7.0.1
             if ($LASTEXITCODE -ne 0) { throw "dotnet tool install wix failed" }
           }
+          & $wix eula accept wix7
+          if ($LASTEXITCODE -ne 0) { throw "wix eula accept failed" }
           & $wix extension add -g WixToolset.UI.wixext/7.0.1
           if ($LASTEXITCODE -ne 0) { throw "wix extension add failed" }
           $msiPath = Join-Path (Get-Location) "$env:STAGE.msi"
           & $wix @(
             'build', 'installer/windows/score_sync.wxs',
             '-ext', 'WixToolset.UI.wixext',
+            '-acceptEula', 'wix7',
             '-culture', 'zh-cn',
             '-arch', 'x64',
             "-dProductVersion=$ver",
