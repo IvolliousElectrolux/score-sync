@@ -52,6 +52,47 @@ jobs:
         continue-on-error: true
         run: cargo clippy -p score_sync --all-targets -- -W clippy::all
 
+      - name: Make app icon
+        run: |
+          set -euo pipefail
+          python3 - << 'PY'
+          import struct
+          from pathlib import Path
+
+          data = Path("assets/app.ico").read_bytes()
+          _reserved, kind, count = struct.unpack_from("<HHH", data, 0)
+          if kind != 1 or count < 1:
+              raise SystemExit("assets/app.ico is not an icon")
+          names = {
+              16: ["icon_16x16.png"],
+              32: ["icon_16x16@2x.png", "icon_32x32.png"],
+              64: ["icon_32x32@2x.png"],
+              128: ["icon_128x128.png"],
+              256: ["icon_128x128@2x.png", "icon_256x256.png"],
+          }
+          iconset = Path("AppIcon.iconset")
+          iconset.mkdir(exist_ok=True)
+          found = set()
+          for i in range(count):
+              w, _h, _c, _r, _p, _b, size, off = struct.unpack_from("<BBBBHHII", data, 6 + i * 16)
+              w = w or 256
+              blob = data[off:off + size]
+              if not blob.startswith(b"\x89PNG\r\n\x1a\n"):
+                  raise SystemExit(f"{w}px entry in app.ico is not PNG")
+              for name in names.get(w, []):
+                  (iconset / name).write_bytes(blob)
+                  found.add(name)
+          missing = {name for group in names.values() for name in group} - found
+          if missing:
+              raise SystemExit("app.ico missing " + ", ".join(sorted(missing)))
+          PY
+          sips -z 512 512 AppIcon.iconset/icon_256x256.png --out AppIcon.iconset/icon_256x256@2x.png
+          sips -z 512 512 AppIcon.iconset/icon_256x256.png --out AppIcon.iconset/icon_512x512.png
+          sips -z 1024 1024 AppIcon.iconset/icon_256x256.png --out AppIcon.iconset/icon_512x512@2x.png
+          iconutil -c icns AppIcon.iconset -o AppIcon.icns
+          rm -rf AppIcon.iconset
+          sips -g pixelWidth -g pixelHeight AppIcon.icns
+
       - name: Build score_sync
         run: cargo build -r -p score_sync --target ${{ matrix.target }}
 
@@ -63,9 +104,55 @@ jobs:
           VER=$(grep -m1 '^version = ' Cargo.toml | sed 's/.*"\(.*\)".*/\1/')
           STAGE="score_sync-${VER}-${{ matrix.asset }}"
           BIN="target/${{ matrix.target }}/release/score_sync"
-          mkdir -p "$STAGE"
-          cp "$BIN" "$STAGE/"
-          chmod +x "$STAGE/score_sync"
+          APP="$STAGE/Score Sync.app"
+          MACOS="$APP/Contents/MacOS"
+          mkdir -p "$MACOS" "$APP/Contents/Resources"
+          cp "$BIN" "$MACOS/score_sync"
+          chmod +x "$MACOS/score_sync"
+          cp AppIcon.icns "$APP/Contents/Resources/AppIcon.icns"
+          APP="$APP" VER="$VER" python3 - << 'PY'
+          import os
+          from pathlib import Path
+          ver = os.environ["VER"]
+          plist = f"""<?xml version="1.0" encoding="UTF-8"?>
+          <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+          <plist version="1.0">
+          <dict>
+            <key>CFBundleDevelopmentRegion</key>
+            <string>zh-Hans</string>
+            <key>CFBundleDisplayName</key>
+            <string>曲谱同步</string>
+            <key>CFBundleExecutable</key>
+            <string>score_sync</string>
+            <key>CFBundleIconFile</key>
+            <string>AppIcon</string>
+            <key>CFBundleIdentifier</key>
+            <string>com.github.IvolliousElectrolux.score-sync</string>
+            <key>CFBundleInfoDictionaryVersion</key>
+            <string>6.0</string>
+            <key>CFBundleName</key>
+            <string>Score Sync</string>
+            <key>CFBundlePackageType</key>
+            <string>APPL</string>
+            <key>CFBundleShortVersionString</key>
+            <string>{ver}</string>
+            <key>CFBundleVersion</key>
+            <string>{ver}</string>
+            <key>LSApplicationCategoryType</key>
+            <string>public.app-category.music</string>
+            <key>LSMinimumSystemVersion</key>
+            <string>12.0</string>
+            <key>NSHighResolutionCapable</key>
+            <true/>
+          </dict>
+          </plist>
+          """
+          lines = [line.strip() for line in plist.splitlines()]
+          Path(os.environ["APP"], "Contents", "Info.plist").write_text(
+              "\n".join(lines) + "\n", encoding="utf-8"
+          )
+          PY
+          plutil -lint "$APP/Contents/Info.plist"
 
           echo "download pdfium ${{ matrix.pdfium }} (chromium/6406, matches pdfium-render)"
           curl -fsSL -o pdfium.tgz \
@@ -74,24 +161,26 @@ jobs:
           tar -xzf pdfium.tgz -C pdfium-extract
           DYLIB=$(find pdfium-extract -name 'libpdfium.dylib' | head -n 1)
           test -n "$DYLIB"
-          cp "$DYLIB" "$STAGE/libpdfium.dylib"
+          cp "$DYLIB" "$MACOS/libpdfium.dylib"
 
           echo "download slim ffmpeg ffmpeg-${{ matrix.asset }} (sidecars, from ffmpeg.yml)"
           FF_URL="https://github.com/${{ github.repository }}/releases/download/sidecars/ffmpeg-${{ matrix.asset }}"
           for i in $(seq 1 30); do
-            if curl -fsSL -o "$STAGE/ffmpeg" "$FF_URL"; then
+            if curl -fsSL -o "$MACOS/ffmpeg" "$FF_URL"; then
               break
             fi
             echo "waiting for sidecars ffmpeg ($i)"
             sleep 20
           done
-          test -s "$STAGE/ffmpeg"
-          chmod +x "$STAGE/ffmpeg"
+          test -s "$MACOS/ffmpeg"
+          chmod +x "$MACOS/ffmpeg"
           curl -fsSL -o "$STAGE/ffmpeg-COPYING.txt" \
             "https://github.com/${{ github.repository }}/releases/download/sidecars/ffmpeg-COPYING.txt" || true
           curl -fsSL -o "$STAGE/ffmpeg-SOURCE.txt" \
             "https://github.com/${{ github.repository }}/releases/download/sidecars/ffmpeg-SOURCE.txt" || true
 
+          test -x "$MACOS/score_sync"
+          test -f "$APP/Contents/Resources/AppIcon.icns"
           ditto -c -k --sequesterRsrc --keepParent "$STAGE" "${STAGE}.zip"
           echo "STAGE=$STAGE" >> "$GITHUB_ENV"
           ls -lh "${STAGE}.zip" "$STAGE"

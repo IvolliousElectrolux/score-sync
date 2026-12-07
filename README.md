@@ -102,7 +102,8 @@ cargo run -r -- path\to\project.staffcrop
 (可填已有标签把 zip 挂上去):
 
 - `.github/workflows/macos.yml`: macos-15 上用 `release` 编 arm64 与 x64 (x64 交叉编译),
-  上传 `score_sync-<ver>-macos-arm64.zip` / `macos-x64.zip`
+  打成 `Score Sync.app` (图标来自 `assets/app.ico`), 再上传 `score_sync-<ver>-macos-arm64.zip` / `macos-x64.zip`.
+  ffmpeg 和 `libpdfium.dylib` 放在 `Contents/MacOS/`, 与可执行文件同目录
 - `.github/workflows/windows.yml`: windows-2025 上用 `release-max` 编 x64, `upx --best --lzma`
   后再上传 `score_sync-<ver>-windows-x64.zip`
 
