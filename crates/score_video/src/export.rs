@@ -1080,10 +1080,7 @@ fn each_box(
         };
         let next = boxed.end();
         visit(boxed)?;
-        if MP4_CONTAINERS
-            .iter()
-            .any(|name| *name == kind.as_slice())
-        {
+        if MP4_CONTAINERS.iter().any(|name| *name == kind.as_slice()) {
             each_box(data, cursor + 8, next, visit)?;
         }
         cursor = next;
@@ -1196,7 +1193,12 @@ fn flags_of(data: &[u8], payload: usize) -> [u8; 4] {
     flags
 }
 
-fn u32_repeat_box(kind: &[u8; 4], flags: [u8; 4], count: u32, entry: u32) -> Result<Vec<u8>, String> {
+fn u32_repeat_box(
+    kind: &[u8; 4],
+    flags: [u8; 4],
+    count: u32,
+    entry: u32,
+) -> Result<Vec<u8>, String> {
     let entries = usize::try_from(count).map_err(|_| "这一页太长, 无法改时长".to_string())?;
     let size = 16usize
         .checked_add(entries.checked_mul(4).ok_or("这一页太长, 无法改时长")?)
@@ -1388,9 +1390,10 @@ fn stretch_still_bytes(data: &mut Vec<u8>, frames: u64, fps: u32) -> Result<(), 
         .checked_add(shift)
         .ok_or("这一页太长, 无法改时长")?;
     let new_offset = u32::try_from(new_offset).map_err(|_| "这一页太长, 无法改时长".to_string())?;
-    if let Some(rewrite) = rewrites.iter_mut().find(|rewrite| {
-        rewrite.new_bytes.get(4..8) == Some(&b"stco"[..])
-    }) {
+    if let Some(rewrite) = rewrites
+        .iter_mut()
+        .find(|rewrite| rewrite.new_bytes.get(4..8) == Some(&b"stco"[..]))
+    {
         let entry = new_offset.to_be_bytes();
         for slot in rewrite.new_bytes[16..].chunks_exact_mut(4) {
             slot.copy_from_slice(&entry);
@@ -2353,7 +2356,8 @@ mod tests {
             ),
         ];
         for (name, codec_args) in codecs {
-            let dir = std::env::temp_dir().join(format!("sv_still_{name}_{}", Uuid::new_v4().simple()));
+            let dir =
+                std::env::temp_dir().join(format!("sv_still_{name}_{}", Uuid::new_v4().simple()));
             std::fs::create_dir_all(&dir).unwrap();
             let mut files = Vec::new();
             let mut encoded = true;
@@ -2387,8 +2391,23 @@ mod tests {
             let joined = dir.join("joined.mp4");
             assert!(
                 run_ff_ok(
-                    &["-y", "-hide_banner", "-loglevel", "error", "-f", "concat", "-safe", "0", "-i"],
-                    &[list.as_os_str(), std::ffi::OsStr::new("-c"), std::ffi::OsStr::new("copy"), joined.as_os_str()],
+                    &[
+                        "-y",
+                        "-hide_banner",
+                        "-loglevel",
+                        "error",
+                        "-f",
+                        "concat",
+                        "-safe",
+                        "0",
+                        "-i"
+                    ],
+                    &[
+                        list.as_os_str(),
+                        std::ffi::OsStr::new("-c"),
+                        std::ffi::OsStr::new("copy"),
+                        joined.as_os_str()
+                    ],
                 ),
                 "{name} concat"
             );
@@ -2463,7 +2482,11 @@ mod tests {
 
     fn run_ff_ok(head: &[&str], tail: &[&std::ffi::OsStr]) -> bool {
         let mut cmd = Command::new(ffmpeg_path());
-        cmd.args(head).args(tail).stdin(Stdio::null()).stdout(Stdio::null()).stderr(Stdio::null());
+        cmd.args(head)
+            .args(tail)
+            .stdin(Stdio::null())
+            .stdout(Stdio::null())
+            .stderr(Stdio::null());
         #[cfg(windows)]
         {
             use std::os::windows::process::CommandExt;
@@ -2474,17 +2497,14 @@ mod tests {
 
     fn decode_yuv420(path: &Path, w: usize, h: usize) -> Vec<u8> {
         let mut cmd = Command::new(ffmpeg_path());
-        cmd.args([
-            "-hide_banner",
-            "-loglevel",
-            "error",
-            "-i",
-        ])
-        .arg(path)
-        .args(["-vf", "fps=30", "-f", "rawvideo", "-pix_fmt", "yuv420p", "-"])
-        .stdin(Stdio::null())
-        .stdout(Stdio::piped())
-        .stderr(Stdio::null());
+        cmd.args(["-hide_banner", "-loglevel", "error", "-i"])
+            .arg(path)
+            .args([
+                "-vf", "fps=30", "-f", "rawvideo", "-pix_fmt", "yuv420p", "-",
+            ])
+            .stdin(Stdio::null())
+            .stdout(Stdio::piped())
+            .stderr(Stdio::null());
         #[cfg(windows)]
         {
             use std::os::windows::process::CommandExt;

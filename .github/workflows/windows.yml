@@ -17,21 +17,26 @@ on:
 
 permissions:
   contents: write
+  actions: write
 
 jobs:
   windows:
     runs-on: windows-2025
     timeout-minutes: 90
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v5
 
       - uses: dtolnay/rust-toolchain@stable
         with:
           components: rustfmt, clippy
 
+      # 失败也保存编译缓存, 否则打包步骤失败后下一次又从头编.
+      # 工作区 crate 一起缓存, 源码没变时不再重编本体.
       - uses: Swatinem/rust-cache@v2
         with:
           shared-key: windows-x64
+          cache-on-failure: "true"
+          cache-workspace-crates: "true"
 
       - name: Format
         continue-on-error: true
@@ -113,7 +118,7 @@ jobs:
           Get-ChildItem $stage, "$stage.zip" | Format-Table Name, Length
 
       - name: Cache WiX
-        uses: actions/cache@v4
+        uses: actions/cache@v5
         with:
           path: |
             ~\.nuget\packages
@@ -259,3 +264,18 @@ jobs:
           }
           gh release upload $tag "$env:STAGE.zip" "$env:STAGE.msi" "SHA256SUMS-windows.txt" --clobber
           if ($LASTEXITCODE -ne 0) { throw "gh release upload failed" }
+
+      - name: Drop older rust caches
+        if: success()
+        env:
+          GH_TOKEN: ${{ github.token }}
+          CACHE_PREFIX: v0-rust-windows-x64-
+        shell: bash
+        run: |
+          set +e
+          ids=$(gh api "/repos/${GITHUB_REPOSITORY}/actions/caches?per_page=100" \
+            --jq ".actions_caches | map(select(.key | startswith(\"$CACHE_PREFIX\"))) | sort_by(.created_at) | reverse | .[1:] | .[].id")
+          for id in $ids; do
+            gh api -X DELETE "/repos/${GITHUB_REPOSITORY}/actions/caches/${id}"
+            echo "deleted cache ${id}"
+          done

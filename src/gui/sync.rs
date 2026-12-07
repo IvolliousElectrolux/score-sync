@@ -2199,8 +2199,7 @@ impl ScoreSyncApp {
         if self.video_pool_needs_diff || all_dirty {
             let mut next_sig = HashMap::new();
             for group in &self.doc.groups {
-                let Some((mem, pixel, files)) = self.doc.group_render_fingerprint(&group.id)
-                else {
+                let Some((mem, pixel, files)) = self.doc.group_render_fingerprint(&group.id) else {
                     continue;
                 };
                 if self.video_pool_needs_diff && !all_dirty {
@@ -3158,10 +3157,9 @@ fn remember_pool_index(
     pixel: Option<u64>,
 ) {
     let mut index = read_pool_index(path);
-    index.groups.insert(
-        gid.to_string(),
-        PoolIndexEntry { w, h, fp, pixel },
-    );
+    index
+        .groups
+        .insert(gid.to_string(), PoolIndexEntry { w, h, fp, pixel });
     write_pool_index(path, &index);
 }
 

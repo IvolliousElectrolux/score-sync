@@ -465,13 +465,9 @@ impl Timeline {
         if self.video_clips.is_empty() {
             return Err("还没有上一页, 请先插入第一张组合".to_string());
         }
-        let selection = self.fade_selection.map(|(a, b)| {
-            if a <= b {
-                (a, b)
-            } else {
-                (b, a)
-            }
-        });
+        let selection = self
+            .fade_selection
+            .map(|(a, b)| if a <= b { (a, b) } else { (b, a) });
         let saved_playhead = self.playhead;
         let t = if let Some((start, end)) = selection {
             if end - start < MIN_CLIP_DUR {

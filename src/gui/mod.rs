@@ -1487,56 +1487,56 @@ pub fn run_gui(initial: Vec<PathBuf>) {
         }
     });
     app.run(move |cx: &mut App| {
-            ui_kit::load_prefs_from_disk();
-            keymap::install(cx);
-            let (bounds, display_id) = remembered_window_bounds(cx);
-            let initial = initial.clone();
-            cx.open_window(
-                WindowOptions {
-                    window_bounds: Some(bounds),
-                    display_id,
-                    titlebar: Some(gpui::TitlebarOptions {
-                        title: Some("曲谱同步 / Score Sync".into()),
-                        ..Default::default()
-                    }),
+        ui_kit::load_prefs_from_disk();
+        keymap::install(cx);
+        let (bounds, display_id) = remembered_window_bounds(cx);
+        let initial = initial.clone();
+        cx.open_window(
+            WindowOptions {
+                window_bounds: Some(bounds),
+                display_id,
+                titlebar: Some(gpui::TitlebarOptions {
+                    title: Some("曲谱同步 / Score Sync".into()),
                     ..Default::default()
-                },
-                move |window, cx| {
-                    let entity = cx.new(|cx| {
-                        let app = ScoreSyncApp::new(cx, initial.clone());
-                        app.focus_handle.focus(window);
-                        app
-                    });
+                }),
+                ..Default::default()
+            },
+            move |window, cx| {
+                let entity = cx.new(|cx| {
+                    let app = ScoreSyncApp::new(cx, initial.clone());
+                    app.focus_handle.focus(window);
+                    app
+                });
+                entity.update(cx, |app, cx| {
+                    app.watch_window_placement(window, cx);
+                    app.watch_opened_urls(open_rx, cx);
+                });
+                let weak = entity.downgrade();
+                window.on_window_should_close(cx, move |window, cx| {
+                    let Some(entity) = weak.upgrade() else {
+                        return true;
+                    };
                     entity.update(cx, |app, cx| {
-                        app.watch_window_placement(window, cx);
-                        app.watch_opened_urls(open_rx, cx);
-                    });
-                    let weak = entity.downgrade();
-                    window.on_window_should_close(cx, move |window, cx| {
-                        let Some(entity) = weak.upgrade() else {
+                        app.store_window_placement(window);
+                        if app.allow_close {
                             return true;
-                        };
-                        entity.update(cx, |app, cx| {
-                            app.store_window_placement(window);
-                            if app.allow_close {
-                                return true;
-                            }
-                            app.dismiss_error_overlays(cx);
-                            app.refresh_dirty_from_panels(cx);
-                            if !app.dirty {
-                                return true;
-                            }
-                            app.dialog = Some(DialogKind::UnsavedExit);
-                            cx.notify();
-                            false
-                        })
-                    });
-                    entity
-                },
-            )
-            .unwrap();
-            cx.activate(true);
-        });
+                        }
+                        app.dismiss_error_overlays(cx);
+                        app.refresh_dirty_from_panels(cx);
+                        if !app.dirty {
+                            return true;
+                        }
+                        app.dialog = Some(DialogKind::UnsavedExit);
+                        cx.notify();
+                        false
+                    })
+                });
+                entity
+            },
+        )
+        .unwrap();
+        cx.activate(true);
+    });
 }
 
 /// 标题栏保存中指示: 圆圈拖尾转圈 (非盲文点阵).

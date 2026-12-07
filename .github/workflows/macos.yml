@@ -18,6 +18,7 @@ on:
 
 permissions:
   contents: write
+  actions: write
 
 jobs:
   macos:
@@ -33,7 +34,7 @@ jobs:
             pdfium: mac-x64
     runs-on: macos-15
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v5
 
       - uses: dtolnay/rust-toolchain@stable
         with:
@@ -43,6 +44,8 @@ jobs:
       - uses: Swatinem/rust-cache@v2
         with:
           shared-key: macos-${{ matrix.asset }}
+          cache-on-failure: "true"
+          cache-workspace-crates: "true"
 
       - name: Format
         continue-on-error: true
@@ -290,3 +293,18 @@ jobs:
             gh release create "$TAG" --title "$TAG" --notes "Score Sync ${TAG}"
           fi
           gh release upload "$TAG" "${STAGE}.zip" "${STAGE}.dmg" "$SUMS_NAME" --clobber
+
+      - name: Drop older rust caches
+        if: success()
+        env:
+          GH_TOKEN: ${{ github.token }}
+          CACHE_PREFIX: v0-rust-macos-${{ matrix.asset }}-
+        shell: bash
+        run: |
+          set +e
+          ids=$(gh api "/repos/${GITHUB_REPOSITORY}/actions/caches?per_page=100" \
+            --jq ".actions_caches | map(select(.key | startswith(\"$CACHE_PREFIX\"))) | sort_by(.created_at) | reverse | .[1:] | .[].id")
+          for id in $ids; do
+            gh api -X DELETE "/repos/${GITHUB_REPOSITORY}/actions/caches/${id}"
+            echo "deleted cache ${id}"
+          done

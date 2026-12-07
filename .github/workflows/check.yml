@@ -7,13 +7,14 @@ on:
 
 permissions:
   contents: read
+  actions: write
 
 jobs:
   check:
     runs-on: windows-2025
     timeout-minutes: 60
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v5
 
       - uses: dtolnay/rust-toolchain@stable
         with:
@@ -22,6 +23,8 @@ jobs:
       - uses: Swatinem/rust-cache@v2
         with:
           shared-key: windows-check
+          cache-on-failure: "true"
+          cache-workspace-crates: "true"
 
       - name: Format
         continue-on-error: true
@@ -39,3 +42,18 @@ jobs:
       - name: Clippy
         continue-on-error: true
         run: cargo clippy -p score_sync --all-targets -- -W clippy::all
+
+      - name: Drop older rust caches
+        if: success()
+        env:
+          GH_TOKEN: ${{ github.token }}
+          CACHE_PREFIX: v0-rust-windows-check-
+        shell: bash
+        run: |
+          set +e
+          ids=$(gh api "/repos/${GITHUB_REPOSITORY}/actions/caches?per_page=100" \
+            --jq ".actions_caches | map(select(.key | startswith(\"$CACHE_PREFIX\"))) | sort_by(.created_at) | reverse | .[1:] | .[].id")
+          for id in $ids; do
+            gh api -X DELETE "/repos/${GITHUB_REPOSITORY}/actions/caches/${id}"
+            echo "deleted cache ${id}"
+          done

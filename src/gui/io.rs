@@ -76,9 +76,11 @@ impl ScoreSyncApp {
     }
 
     pub(super) fn start_update_install(&mut self, cx: &mut Context<Self>) {
-        if self.update_dl.as_ref().is_some_and(|dl| {
-            matches!(dl.phase, UpdatePhase::Downloading | UpdatePhase::Applying)
-        }) {
+        if self
+            .update_dl
+            .as_ref()
+            .is_some_and(|dl| matches!(dl.phase, UpdatePhase::Downloading | UpdatePhase::Applying))
+        {
             return;
         }
         self.refresh_dirty_from_panels(cx);
@@ -218,9 +220,10 @@ impl ScoreSyncApp {
     }
 
     pub(super) fn cancel_update_download(&mut self) {
-        let running = self.update_dl.as_ref().is_some_and(|dl| {
-            matches!(dl.phase, UpdatePhase::Downloading | UpdatePhase::Applying)
-        });
+        let running = self
+            .update_dl
+            .as_ref()
+            .is_some_and(|dl| matches!(dl.phase, UpdatePhase::Downloading | UpdatePhase::Applying));
         if running {
             if let Some(dl) = &self.update_dl {
                 dl.cancel.store(true, Ordering::Relaxed);

@@ -352,7 +352,16 @@ fn blend_color(p: &mut Rgb<u8>, color: [u8; 3], a: f32) {
     p[2] = (p[2] as f32 * inv + color[2] as f32 * a).round() as u8;
 }
 
-fn stamp_coverage_disk(hit: &mut [u8], bw: usize, bh: usize, ox: i32, oy: i32, cx: i32, cy: i32, r: i32) {
+fn stamp_coverage_disk(
+    hit: &mut [u8],
+    bw: usize,
+    bh: usize,
+    ox: i32,
+    oy: i32,
+    cx: i32,
+    cy: i32,
+    r: i32,
+) {
     let r2 = (r as i64) * (r as i64);
     let x0 = (cx - r).max(ox);
     let y0 = (cy - r).max(oy);
@@ -410,7 +419,16 @@ fn stamp_polyline(
     let mut hit = vec![0u8; bw * bh];
     let step = (r * 0.5).max(1.0);
     let mut stamp_at = |x: f32, y: f32| {
-        stamp_coverage_disk(&mut hit, bw, bh, x0, y0, x.round() as i32, y.round() as i32, ri);
+        stamp_coverage_disk(
+            &mut hit,
+            bw,
+            bh,
+            x0,
+            y0,
+            x.round() as i32,
+            y.round() as i32,
+            ri,
+        );
     };
     stamp_at(points[0].0, points[0].1);
     for wdw in points.windows(2) {

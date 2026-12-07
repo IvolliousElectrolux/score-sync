@@ -1169,16 +1169,13 @@ impl ScoreSyncApp {
                             .font_weight(gpui::FontWeight::SEMIBOLD)
                             .child(ui_kit::t_src("未保存的改动")),
                     )
-                    .child(
-                        div()
-                            .text_sm()
-                            .text_color(ui_kit::chrome(0x334155))
-                            .child(if updating {
-                                ui_kit::t("update.unsaved_body")
-                            } else {
-                                ui_kit::t_src("当前工程有未保存改动. 要在退出前保存吗?")
-                            }),
-                    )
+                    .child(div().text_sm().text_color(ui_kit::chrome(0x334155)).child(
+                        if updating {
+                            ui_kit::t("update.unsaved_body")
+                        } else {
+                            ui_kit::t_src("当前工程有未保存改动. 要在退出前保存吗?")
+                        },
+                    ))
                     .child(
                         div()
                             .flex()

@@ -172,7 +172,9 @@ pub fn download_verified(
     if final_path.is_file() {
         if let Ok(got) = hash_file(&final_path) {
             if got == expected {
-                let len = fs::metadata(&final_path).map(|meta| meta.len()).unwrap_or(0);
+                let len = fs::metadata(&final_path)
+                    .map(|meta| meta.len())
+                    .unwrap_or(0);
                 progress(len, Some(len));
                 return Ok(final_path);
             }
@@ -407,9 +409,9 @@ fn apply_msi(msi: &Path) -> Result<ApplyOutcome, UpdateFailure> {
 fn apply_dmg(dmg: &Path) -> Result<ApplyOutcome, UpdateFailure> {
     let exe = std::env::current_exe().map_err(|err| UpdateFailure::Apply(err.to_string()))?;
     let app = bundle_app_dir(&exe).ok_or_else(|| UpdateFailure::Apply("当前不是 .app".into()))?;
-    let parent = app.parent().ok_or_else(|| {
-        UpdateFailure::Apply("找不到应用程序所在目录".into())
-    })?;
+    let parent = app
+        .parent()
+        .ok_or_else(|| UpdateFailure::Apply("找不到应用程序所在目录".into()))?;
     let mount = std::env::temp_dir().join(format!("score_sync-dmg-{}", std::process::id()));
     let _ = fs::remove_dir_all(&mount);
     fs::create_dir_all(&mount).map_err(|err| UpdateFailure::Io(err.to_string()))?;
@@ -464,7 +466,10 @@ fn bundle_app_dir(exe: &Path) -> Option<PathBuf> {
     if classify_macos_exe(exe) == MacAppLocation::NotBundle {
         return None;
     }
-    exe.parent()?.parent()?.parent().map(|path| path.to_path_buf())
+    exe.parent()?
+        .parent()?
+        .parent()
+        .map(|path| path.to_path_buf())
 }
 
 #[cfg(target_os = "macos")]
@@ -591,9 +596,6 @@ mod tests {
         assert!(file_url_to_path("https://example.com/a.staffcrop").is_none());
         let path = file_url_to_path("file:///Users/me/a%20b.staffcrop").unwrap();
         let text = path.to_string_lossy().replace('\\', "/");
-        assert!(
-            text.ends_with("Users/me/a b.staffcrop"),
-            "{text}"
-        );
+        assert!(text.ends_with("Users/me/a b.staffcrop"), "{text}");
     }
 }

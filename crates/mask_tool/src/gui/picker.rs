@@ -427,9 +427,10 @@ impl MaskToolApp {
             ColorPickerTarget::Brush => self.brush_color = c,
         }
         let brush_target = matches!(self.color_picker_target, ColorPickerTarget::Brush);
-        let touches = self.masks.iter().any(|m| {
-            self.selected.contains(&m.id) && (m.is_brush() == brush_target)
-        });
+        let touches = self
+            .masks
+            .iter()
+            .any(|m| self.selected.contains(&m.id) && (m.is_brush() == brush_target));
         if touches {
             if !self.opacity_undid {
                 self.push_undo();
@@ -456,9 +457,10 @@ impl MaskToolApp {
             ColorPickerTarget::Brush => self.brush_opacity = v,
         }
         let brush_target = matches!(self.color_picker_target, ColorPickerTarget::Brush);
-        let touches = self.masks.iter().any(|m| {
-            self.selected.contains(&m.id) && (m.is_brush() == brush_target)
-        });
+        let touches = self
+            .masks
+            .iter()
+            .any(|m| self.selected.contains(&m.id) && (m.is_brush() == brush_target));
         if touches {
             if !self.opacity_undid {
                 self.push_undo();

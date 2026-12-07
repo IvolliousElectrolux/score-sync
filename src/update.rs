@@ -126,7 +126,10 @@ fn select_from_releases(rels: Vec<GhRelease>, current: &str, suffix: Option<&str
     crate::trace::log(&format!(
         "update: GitHub 最新 {latest}, 间隔 {} 个版本, 安装包 {}",
         newer.len() + 1,
-        asset.as_ref().map(|item| item.name.as_str()).unwrap_or("无")
+        asset
+            .as_ref()
+            .map(|item| item.name.as_str())
+            .unwrap_or("无")
     ));
     let mut changes = vec![(best.ver, best.bullets)];
     changes.extend(newer.into_iter().map(|item| (item.ver, item.bullets)));
@@ -160,8 +163,8 @@ fn sums_name_for_suffix(suffix: &str) -> Option<&'static str> {
 
 fn asset_from(assets: &[GhAsset], suffix: &str) -> Option<UpdateAsset> {
     let file = assets.iter().find(|item| item.name.ends_with(suffix))?;
-    let sums = sums_name_for_suffix(suffix)
-        .and_then(|name| assets.iter().find(|item| item.name == name));
+    let sums =
+        sums_name_for_suffix(suffix).and_then(|name| assets.iter().find(|item| item.name == name));
     Some(UpdateAsset {
         name: file.name.clone(),
         url: file.browser_download_url.clone(),
@@ -522,9 +525,6 @@ bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb *score_sync-1.2
         };
         assert_eq!(info.latest, "1.2.0");
         assert_eq!(info.changes.len(), 2);
-        assert_eq!(
-            info.asset.unwrap().name,
-            "score_sync-1.2.0-windows-x64.msi"
-        );
+        assert_eq!(info.asset.unwrap().name, "score_sync-1.2.0-windows-x64.msi");
     }
 }
