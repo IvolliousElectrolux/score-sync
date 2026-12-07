@@ -1,5 +1,8 @@
 # Changelog
 
+## 1.10.1
+- 更新: 1.10.0 的 MSI / DMG 可以在程序里直接升到这一版
+
 ## 1.10.0
 - 发布: Windows 增加 MSI, 装到当前用户的 `%LocalAppData%\Programs\Score Sync`, 并登记 `.staffcrop`. macOS 每个架构增加 DMG, 应用内声明 `.staffcrop`, 并用临时签名保证 Apple Silicon 能打开
 - 更新: 用 MSI 或 DMG 安装的, 可以在新版本窗口里直接下载并替换, 然后重新打开. 压缩包解压的版本仍打开下载页. 下载会按 GitHub 给出的 SHA256 校验
