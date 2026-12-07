@@ -9,8 +9,7 @@
            Scope="perUser"
            Language="2052"
            Compressed="yes">
-    <MajorUpgrade AllowSameVersionUpgrades="yes"
-                  DowngradeErrorMessage="已安装更新的版本." />
+    <MajorUpgrade DowngradeErrorMessage="已安装更新的版本." />
     <MediaTemplate EmbedCab="yes" />
 
     <Icon Id="AppIcon.ico" SourceFile="$(var.RepoRoot)/assets/app.ico" />
@@ -22,6 +21,15 @@
     <ui:WixUI Id="WixUI_InstallDir" InstallDirectory="INSTALLFOLDER" />
 
     <StandardDirectory Id="PerUserProgramFilesFolder">
+      <Component Id="CmpRemovePrograms" Guid="93F576B8-C4A2-42AD-9E69-F7B4D5A286AC">
+        <RemoveFolder Id="RmPrograms" Directory="PerUserProgramFilesFolder" On="uninstall" />
+        <RegistryValue Root="HKCU"
+                       Key="Software\ScoreSync"
+                       Name="RemovePrograms"
+                       Type="integer"
+                       Value="1"
+                       KeyPath="yes" />
+      </Component>
       <Directory Id="INSTALLFOLDER" Name="Score Sync">
         <Component Id="CmpRemoveInstallDir" Guid="5FB13274-806E-4EC9-AA25-B37091CE4268">
           <RemoveFolder Id="RmInstallDir" Directory="INSTALLFOLDER" On="uninstall" />
@@ -40,7 +48,7 @@
         <Shortcut Id="ScoreSyncShortcut"
                   Name="Score Sync"
                   Description="曲谱同步"
-                  Target="[#ScoreSyncExe]"
+                  Target="[INSTALLFOLDER]score_sync.exe"
                   WorkingDirectory="INSTALLFOLDER"
                   Icon="AppIcon.ico" />
         <RegistryValue Root="HKCU"
@@ -83,10 +91,10 @@
         <RegistryValue Type="string" Value="Score Sync 工程" />
       </RegistryKey>
       <RegistryKey Root="HKCU" Key="Software\Classes\ScoreSync.staffcrop\DefaultIcon">
-        <RegistryValue Type="string" Value="&quot;[#ScoreSyncExe]&quot;,0" />
+        <RegistryValue Type="string" Value="&quot;[INSTALLFOLDER]score_sync.exe&quot;,0" />
       </RegistryKey>
       <RegistryKey Root="HKCU" Key="Software\Classes\ScoreSync.staffcrop\shell\open\command">
-        <RegistryValue Type="string" Value="&quot;[#ScoreSyncExe]&quot; &quot;%1&quot;" />
+        <RegistryValue Type="string" Value="&quot;[INSTALLFOLDER]score_sync.exe&quot; &quot;%1&quot;" />
       </RegistryKey>
     </Component>
 
@@ -99,6 +107,7 @@
 
     <Feature Id="Main" Level="1">
       <ComponentGroupRef Id="AppFiles" />
+      <ComponentRef Id="CmpRemovePrograms" />
       <ComponentRef Id="CmpRemoveInstallDir" />
       <ComponentRef Id="CmpStartMenu" />
       <ComponentRef Id="CmpFileAssoc" />
@@ -107,7 +116,7 @@
 
     <CustomAction Id="LaunchApp"
                   Directory="INSTALLFOLDER"
-                  ExeCommand="&quot;[#ScoreSyncExe]&quot;"
+                  ExeCommand="&quot;[INSTALLFOLDER]score_sync.exe&quot;"
                   Execute="immediate"
                   Impersonate="yes"
                   Return="asyncNoWait" />

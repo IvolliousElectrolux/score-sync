@@ -159,7 +159,8 @@ jobs:
             '-o', $msiPath
           )
           if ($LASTEXITCODE -ne 0) { throw "wix build failed: $LASTEXITCODE" }
-          & $wix msi validate $msiPath
+          # ICE91 是 per-user 固定目录的固有提示, 不能改掉, 只跳过这一条.
+          & $wix msi validate -sice ICE91 $msiPath
           if ($LASTEXITCODE -ne 0) { throw "wix msi validate failed: $LASTEXITCODE" }
 
           $installed = $false
