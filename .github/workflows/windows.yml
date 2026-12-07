@@ -146,12 +146,11 @@ jobs:
           & $wix @(
             'build', 'installer/windows/score_sync.wxs',
             '-ext', 'WixToolset.UI.wixext',
-            '-acceptEula', 'wix7',
             '-culture', 'zh-cn',
             '-arch', 'x64',
-            "-dProductVersion=$ver",
-            "-dStageDir=$stageDir",
-            "-dRepoRoot=$repo",
+            '-d', "ProductVersion=$ver",
+            '-d', "StageDir=$stageDir",
+            '-d', "RepoRoot=$repo",
             '-o', $msiPath
           )
           if ($LASTEXITCODE -ne 0) { throw "wix build failed: $LASTEXITCODE" }
