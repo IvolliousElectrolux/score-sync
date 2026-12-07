@@ -33,20 +33,201 @@ impl ScoreSyncApp {
         let Some(info) = self.pending_update.take() else {
             return;
         };
+        self.show_update_offer(info, cx);
+    }
+
+    fn show_update_offer(&mut self, info: crate::update::UpdateInfo, cx: &mut Context<Self>) {
         self.update_scroll.set_offset(point(px(0.), px(0.)));
-        self.dialog = Some(DialogKind::UpdateAvailable {
-            current: info.current,
-            latest: info.latest,
-            url: info.url,
-            changes: info.changes,
-        });
+        self.dialog = Some(update_dialog(&info));
+        self.update_offer = Some(info);
+        self.update_dl = None;
         cx.notify();
     }
 
     pub(super) fn dismiss_dialog(&mut self, cx: &mut Context<Self>) {
+        if matches!(self.dialog, Some(DialogKind::UpdateAvailable { .. })) {
+            self.cancel_update_download();
+            self.update_offer = None;
+        }
         self.dialog = None;
         self.try_show_update_dialog(cx);
         cx.notify();
+    }
+
+    pub(super) fn close_update_dialog(&mut self, cx: &mut Context<Self>) {
+        self.cancel_update_download();
+        self.update_offer = None;
+        self.pending_update = None;
+        self.dialog = None;
+        cx.notify();
+    }
+
+    pub(super) fn watch_opened_urls(
+        &mut self,
+        rx: async_channel::Receiver<Vec<PathBuf>>,
+        cx: &mut Context<Self>,
+    ) {
+        cx.spawn(async move |this, cx| {
+            while let Ok(paths) = rx.recv().await {
+                this.update(cx, |view, cx| view.load_paths(paths, cx)).ok();
+            }
+        })
+        .detach();
+    }
+
+    pub(super) fn start_update_install(&mut self, cx: &mut Context<Self>) {
+        if self.update_dl.as_ref().is_some_and(|dl| {
+            matches!(dl.phase, UpdatePhase::Downloading | UpdatePhase::Applying)
+        }) {
+            return;
+        }
+        self.refresh_dirty_from_panels(cx);
+        if self.dirty {
+            self.dialog = Some(DialogKind::UnsavedUpdate);
+            cx.notify();
+            return;
+        }
+        self.begin_update_download(cx);
+    }
+
+    pub(super) fn begin_update_download(&mut self, cx: &mut Context<Self>) {
+        let Some(info) = self.update_offer.clone() else {
+            return;
+        };
+        let Some(asset) = info.asset.clone() else {
+            return;
+        };
+        if !crate::update_apply::supports_auto_update() {
+            return;
+        }
+        if let Some(prev) = &self.update_dl {
+            prev.cancel.store(true, Ordering::Relaxed);
+        }
+        self.update_gen = self.update_gen.wrapping_add(1);
+        let gen = self.update_gen;
+        let cancel = Arc::new(AtomicBool::new(false));
+        self.dialog = Some(update_dialog(&info));
+        self.update_dl = Some(UpdateDownload {
+            received: 0,
+            total: (asset.size > 0).then_some(asset.size),
+            phase: UpdatePhase::Downloading,
+            cancel: cancel.clone(),
+        });
+        cx.notify();
+        let (tx, rx) = async_channel::unbounded();
+        std::thread::spawn(move || {
+            let result = crate::update_apply::download_verified(&asset, &cancel, |got, total| {
+                let _ = tx.try_send((gen, UpdateEvent::Progress(got, total)));
+            });
+            if cancel.load(Ordering::Relaxed) {
+                let _ = tx.send_blocking((gen, UpdateEvent::Cancelled));
+                return;
+            }
+            match result {
+                Ok(path) => {
+                    let _ = tx.send_blocking((gen, UpdateEvent::Applying));
+                    if cancel.load(Ordering::Relaxed) {
+                        let _ = tx.send_blocking((gen, UpdateEvent::Cancelled));
+                        return;
+                    }
+                    match crate::update_apply::apply_downloaded(&path, &cancel) {
+                        Ok(crate::update_apply::ApplyOutcome::Restarting) => {
+                            let _ = tx.send_blocking((gen, UpdateEvent::Restart));
+                        }
+                        Ok(crate::update_apply::ApplyOutcome::OpenedDiskImage) => {
+                            let _ = tx.send_blocking((gen, UpdateEvent::Manual));
+                        }
+                        Err(crate::update_apply::UpdateFailure::Cancelled) => {
+                            let _ = tx.send_blocking((gen, UpdateEvent::Cancelled));
+                        }
+                        Err(err) => {
+                            let _ = tx.send_blocking((gen, UpdateEvent::Failed(err)));
+                        }
+                    }
+                }
+                Err(crate::update_apply::UpdateFailure::Cancelled) => {
+                    let _ = tx.send_blocking((gen, UpdateEvent::Cancelled));
+                }
+                Err(err) => {
+                    let _ = tx.send_blocking((gen, UpdateEvent::Failed(err)));
+                }
+            }
+        });
+        cx.spawn(async move |this, cx| {
+            while let Ok((gen, event)) = rx.recv().await {
+                let stop = this
+                    .update(cx, |view, cx| view.on_update_event(gen, event, cx))
+                    .unwrap_or(true);
+                if stop {
+                    break;
+                }
+            }
+        })
+        .detach();
+    }
+
+    fn on_update_event(&mut self, gen: u64, event: UpdateEvent, cx: &mut Context<Self>) -> bool {
+        if gen != self.update_gen || self.update_dl.is_none() {
+            return true;
+        }
+        match event {
+            UpdateEvent::Progress(got, total) => {
+                if let Some(dl) = self.update_dl.as_mut() {
+                    dl.received = got;
+                    if total.is_some() {
+                        dl.total = total;
+                    }
+                }
+                cx.notify();
+                false
+            }
+            UpdateEvent::Applying => {
+                if let Some(dl) = self.update_dl.as_mut() {
+                    dl.phase = UpdatePhase::Applying;
+                }
+                cx.notify();
+                false
+            }
+            UpdateEvent::Restart => {
+                self.allow_close = true;
+                self.dirty = false;
+                cx.quit();
+                true
+            }
+            UpdateEvent::Manual => {
+                if let Some(dl) = self.update_dl.as_mut() {
+                    dl.phase = UpdatePhase::Manual;
+                }
+                cx.notify();
+                true
+            }
+            UpdateEvent::Failed(err) => {
+                let message = explain_update(&err);
+                if let Some(dl) = self.update_dl.as_mut() {
+                    dl.phase = UpdatePhase::Failed(message);
+                }
+                cx.notify();
+                true
+            }
+            UpdateEvent::Cancelled => {
+                self.update_dl = None;
+                cx.notify();
+                true
+            }
+        }
+    }
+
+    pub(super) fn cancel_update_download(&mut self) {
+        let running = self.update_dl.as_ref().is_some_and(|dl| {
+            matches!(dl.phase, UpdatePhase::Downloading | UpdatePhase::Applying)
+        });
+        if running {
+            if let Some(dl) = &self.update_dl {
+                dl.cancel.store(true, Ordering::Relaxed);
+            }
+            self.update_gen = self.update_gen.wrapping_add(1);
+        }
+        self.update_dl = None;
     }
 
     pub(super) fn dismiss_error_overlays(&mut self, cx: &mut Context<Self>) {
@@ -65,6 +246,7 @@ impl ScoreSyncApp {
             Some(
                 DialogKind::UnsavedExit
                     | DialogKind::UnsavedNew
+                    | DialogKind::UnsavedUpdate
                     | DialogKind::UnsavedPhoto { .. }
                     | DialogKind::SwitchLayout { .. }
                     | DialogKind::UpdateAvailable { .. }
@@ -103,6 +285,13 @@ impl ScoreSyncApp {
             ) => {
                 self.dialog = None;
                 cx.notify();
+            }
+            Some(DialogKind::UnsavedUpdate) => {
+                self.dialog = None;
+                if let Some(info) = self.update_offer.clone() {
+                    self.pending_update = Some(info);
+                }
+                self.try_show_update_dialog(cx);
             }
             Some(
                 DialogKind::Info { .. }
@@ -838,6 +1027,9 @@ impl ScoreSyncApp {
 
     pub(super) fn save_project_as(&mut self, _window: &mut Window, cx: &mut Context<Self>) {
         if self.doc.pages.is_empty() {
+            if matches!(self.dialog, Some(DialogKind::UnsavedUpdate)) {
+                self.park_update_offer();
+            }
             self.show_error(
                 "提示",
                 crate::error::Error::msg("当前没有可保存的页面."),
@@ -883,6 +1075,7 @@ impl ScoreSyncApp {
     }
 
     pub(super) fn save_project_to(&mut self, path: PathBuf, cx: &mut Context<Self>) {
+        let update_after_early = matches!(self.dialog, Some(DialogKind::UnsavedUpdate));
         if self.saving || self.opening {
             self.status = "工程读写进行中, 请稍候…".into();
             self.hint = self.status.clone();
@@ -890,6 +1083,9 @@ impl ScoreSyncApp {
             return;
         }
         if self.pdf_importing {
+            if update_after_early {
+                self.park_update_offer();
+            }
             self.show_error(
                 "提示",
                 crate::error::Error::msg(
@@ -900,6 +1096,9 @@ impl ScoreSyncApp {
             return;
         }
         if self.doc.pages.is_empty() {
+            if update_after_early {
+                self.park_update_offer();
+            }
             self.show_error(
                 "提示",
                 crate::error::Error::msg("当前没有可保存的页面."),
@@ -930,6 +1129,7 @@ impl ScoreSyncApp {
 
         let quit_after = matches!(self.dialog, Some(DialogKind::UnsavedExit));
         let new_after = matches!(self.dialog, Some(DialogKind::UnsavedNew));
+        let update_after = matches!(self.dialog, Some(DialogKind::UnsavedUpdate));
         cx.spawn(async move |this, cx| {
             let result = rx.recv().await;
             this.update(cx, |view, cx| {
@@ -947,14 +1147,22 @@ impl ScoreSyncApp {
                             view.dialog = None;
                             view.allow_close = true;
                             cx.quit();
+                        } else if update_after {
+                            view.begin_update_download(cx);
                         } else if new_after {
                             view.do_new_project(cx);
                         }
                     }
                     Ok(Err(e)) => {
+                        if update_after {
+                            view.park_update_offer();
+                        }
                         view.show_error("保存工程失败", crate::error::Error::project(e), cx);
                     }
                     Err(_) => {
+                        if update_after {
+                            view.park_update_offer();
+                        }
                         view.show_error(
                             "保存工程失败",
                             crate::error::Error::msg("后台保存通道已关闭."),
@@ -1068,5 +1276,43 @@ impl ScoreSyncApp {
             .ok();
         })
         .detach();
+    }
+
+    fn park_update_offer(&mut self) {
+        if let Some(info) = self.update_offer.clone() {
+            self.pending_update = Some(info);
+        }
+    }
+}
+
+enum UpdateEvent {
+    Progress(u64, Option<u64>),
+    Applying,
+    Restart,
+    Manual,
+    Failed(crate::update_apply::UpdateFailure),
+    Cancelled,
+}
+
+fn update_dialog(info: &crate::update::UpdateInfo) -> DialogKind {
+    DialogKind::UpdateAvailable {
+        current: info.current.clone(),
+        latest: info.latest.clone(),
+        url: info.url.clone(),
+        changes: info.changes.clone(),
+        can_apply: info.asset.is_some() && crate::update_apply::supports_auto_update(),
+    }
+}
+
+fn explain_update(err: &crate::update_apply::UpdateFailure) -> String {
+    use crate::update_apply::UpdateFailure::*;
+    match err {
+        Cancelled => String::new(),
+        NoChecksum => ui_kit::t("update.no_checksum").to_string(),
+        BadChecksum => ui_kit::t("update.bad_checksum").to_string(),
+        SumsMissing => ui_kit::t("update.sums_missing").to_string(),
+        Network(detail) => format!("{} ({detail})", ui_kit::t("update.network")),
+        Io(detail) => format!("{} ({detail})", ui_kit::t("update.io")),
+        Apply(detail) => format!("{} ({detail})", ui_kit::t("update.apply_failed")),
     }
 }

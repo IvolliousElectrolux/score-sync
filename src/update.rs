@@ -7,7 +7,7 @@ use serde::Deserialize;
 
 const RELEASES_URL: &str =
     "https://api.github.com/repos/IvolliousElectrolux/score-sync/releases?per_page=100";
-const USER_AGENT: &str = concat!("score-sync/", env!("CARGO_PKG_VERSION"));
+pub(crate) const USER_AGENT: &str = concat!("score-sync/", env!("CARGO_PKG_VERSION"));
 
 #[derive(Clone)]
 pub struct UpdateInfo {
@@ -16,6 +16,27 @@ pub struct UpdateInfo {
     pub url: String,
     /// 比当前新的各正式版 (新的在前). 每项为 (版本号, 条目).
     pub changes: Vec<(String, Vec<String>)>,
+    /// 本机平台的 MSI / DMG. 没有匹配的资源时只能打开下载页.
+    pub asset: Option<UpdateAsset>,
+}
+
+#[derive(Clone, Debug)]
+pub struct UpdateAsset {
+    pub name: String,
+    pub url: String,
+    pub size: u64,
+    pub sha256: Option<String>,
+    pub sums_url: Option<String>,
+}
+
+#[derive(Deserialize)]
+struct GhAsset {
+    name: String,
+    browser_download_url: String,
+    #[serde(default)]
+    size: u64,
+    #[serde(default)]
+    digest: Option<String>,
 }
 
 #[derive(Deserialize)]
@@ -28,6 +49,8 @@ struct GhRelease {
     draft: bool,
     #[serde(default)]
     prerelease: bool,
+    #[serde(default)]
+    assets: Vec<GhAsset>,
 }
 
 pub enum UpdateCheck {
@@ -55,7 +78,22 @@ pub fn check_latest() -> UpdateCheck {
         }
     };
 
-    let mut newer: Vec<(String, String, Vec<String>)> = Vec::new();
+    select_from_releases(
+        rels,
+        &current,
+        installer_suffix(std::env::consts::OS, std::env::consts::ARCH),
+    )
+}
+
+struct Candidate {
+    ver: String,
+    url: String,
+    bullets: Vec<String>,
+    assets: Vec<GhAsset>,
+}
+
+fn select_from_releases(rels: Vec<GhRelease>, current: &str, suffix: Option<&str>) -> UpdateCheck {
+    let mut newer: Vec<Candidate> = Vec::new();
     for rel in rels {
         if rel.draft || rel.prerelease {
             continue;
@@ -65,30 +103,102 @@ pub fn check_latest() -> UpdateCheck {
         if parse_semver(&ver).is_none() {
             continue;
         }
-        if !is_newer(&ver, &current) {
+        if !is_newer(&ver, current) {
             continue;
         }
         let bullets = extract_bullets(rel.body.as_deref().unwrap_or(""));
-        newer.push((ver, rel.html_url, bullets));
+        newer.push(Candidate {
+            ver,
+            url: rel.html_url,
+            bullets,
+            assets: rel.assets,
+        });
     }
     if newer.is_empty() {
         crate::trace::log("update: 已是最新");
         return UpdateCheck::UpToDate;
     }
-    newer.sort_by(|a, b| cmp_semver(&b.0, &a.0));
-    let latest = newer[0].0.clone();
-    let url = newer[0].1.clone();
+    newer.sort_by(|a, b| cmp_semver(&b.ver, &a.ver));
+    let best = newer.remove(0);
+    let latest = best.ver.clone();
+    let url = best.url.clone();
+    let asset = suffix.and_then(|suffix| asset_from(&best.assets, suffix));
     crate::trace::log(&format!(
-        "update: GitHub 最新 {latest}, 间隔 {} 个版本",
-        newer.len()
+        "update: GitHub 最新 {latest}, 间隔 {} 个版本, 安装包 {}",
+        newer.len() + 1,
+        asset.as_ref().map(|item| item.name.as_str()).unwrap_or("无")
     ));
-    let changes = newer.into_iter().map(|(v, _, b)| (v, b)).collect();
+    let mut changes = vec![(best.ver, best.bullets)];
+    changes.extend(newer.into_iter().map(|item| (item.ver, item.bullets)));
     UpdateCheck::Available(UpdateInfo {
-        current,
+        current: current.to_string(),
         latest,
         url,
         changes,
+        asset,
     })
+}
+
+/// `windows` + `x86_64` 这类 `std::env::consts` 值, 对应 Release 上的安装包后缀.
+fn installer_suffix(os: &str, arch: &str) -> Option<&'static str> {
+    match (os, arch) {
+        ("windows", "x86_64") => Some("windows-x64.msi"),
+        ("macos", "aarch64") => Some("macos-arm64.dmg"),
+        ("macos", "x86_64") => Some("macos-x64.dmg"),
+        _ => None,
+    }
+}
+
+fn sums_name_for_suffix(suffix: &str) -> Option<&'static str> {
+    match suffix {
+        "windows-x64.msi" => Some("SHA256SUMS-windows.txt"),
+        "macos-arm64.dmg" => Some("SHA256SUMS-macos-arm64.txt"),
+        "macos-x64.dmg" => Some("SHA256SUMS-macos-x64.txt"),
+        _ => None,
+    }
+}
+
+fn asset_from(assets: &[GhAsset], suffix: &str) -> Option<UpdateAsset> {
+    let file = assets.iter().find(|item| item.name.ends_with(suffix))?;
+    let sums = sums_name_for_suffix(suffix)
+        .and_then(|name| assets.iter().find(|item| item.name == name));
+    Some(UpdateAsset {
+        name: file.name.clone(),
+        url: file.browser_download_url.clone(),
+        size: file.size,
+        sha256: file.digest.as_deref().and_then(parse_sha256_digest),
+        sums_url: sums.map(|item| item.browser_download_url.clone()),
+    })
+}
+
+pub(crate) fn parse_sha256_digest(digest: &str) -> Option<String> {
+    let hex = digest
+        .strip_prefix("sha256:")
+        .or_else(|| digest.strip_prefix("SHA256:"))
+        .unwrap_or(digest)
+        .trim();
+    if hex.len() == 64 && hex.bytes().all(|b| b.is_ascii_hexdigit()) {
+        Some(hex.to_ascii_lowercase())
+    } else {
+        None
+    }
+}
+
+pub(crate) fn sha256_for_name(sums: &str, file_name: &str) -> Option<String> {
+    for line in sums.lines() {
+        let line = line.trim();
+        if line.is_empty() || line.starts_with('#') {
+            continue;
+        }
+        let mut parts = line.split_whitespace();
+        let hash = parts.next()?;
+        let name = parts.next()?;
+        let name = name.trim_start_matches('*');
+        if name == file_name && hash.len() == 64 && hash.bytes().all(|b| b.is_ascii_hexdigit()) {
+            return Some(hash.to_ascii_lowercase());
+        }
+    }
+    None
 }
 
 fn fetch_json(url: &str) -> Result<String, String> {
@@ -282,5 +392,139 @@ mod tests {
         assert!(!is_newer("v0.0.0-sidecars", "1.3.6"));
         assert!(parse_semver("sidecars").is_none());
         assert!(parse_semver("1.3.6").is_some());
+    }
+
+    fn sample_assets() -> Vec<GhAsset> {
+        vec![
+            GhAsset {
+                name: "score_sync-1.2.0-windows-x64.zip".into(),
+                browser_download_url: "https://example/zip".into(),
+                size: 1,
+                digest: None,
+            },
+            GhAsset {
+                name: "score_sync-1.2.0-windows-x64.msi".into(),
+                browser_download_url: "https://example/msi".into(),
+                size: 9,
+                digest: Some(
+                    "sha256:ABCDEF0123456789ABCDEF0123456789ABCDEF0123456789ABCDEF0123456789"
+                        .into(),
+                ),
+            },
+            GhAsset {
+                name: "SHA256SUMS-windows.txt".into(),
+                browser_download_url: "https://example/sums-win".into(),
+                size: 2,
+                digest: None,
+            },
+            GhAsset {
+                name: "score_sync-1.2.0-macos-arm64.dmg".into(),
+                browser_download_url: "https://example/dmg".into(),
+                size: 8,
+                digest: None,
+            },
+            GhAsset {
+                name: "SHA256SUMS-macos-arm64.txt".into(),
+                browser_download_url: "https://example/sums-mac".into(),
+                size: 2,
+                digest: None,
+            },
+        ]
+    }
+
+    #[test]
+    fn installer_suffix_matches_release_names() {
+        assert_eq!(
+            installer_suffix("windows", "x86_64"),
+            Some("windows-x64.msi")
+        );
+        assert_eq!(
+            installer_suffix("macos", "aarch64"),
+            Some("macos-arm64.dmg")
+        );
+        assert_eq!(installer_suffix("macos", "x86_64"), Some("macos-x64.dmg"));
+        assert_eq!(installer_suffix("linux", "x86_64"), None);
+        assert_eq!(installer_suffix("windows", "aarch64"), None);
+    }
+
+    #[test]
+    fn asset_pick_uses_digest_or_sums_file() {
+        let assets = sample_assets();
+        let msi = asset_from(&assets, "windows-x64.msi").unwrap();
+        assert_eq!(msi.name, "score_sync-1.2.0-windows-x64.msi");
+        assert_eq!(msi.url, "https://example/msi");
+        assert_eq!(
+            msi.sha256.as_deref(),
+            Some("abcdef0123456789abcdef0123456789abcdef0123456789abcdef0123456789")
+        );
+        assert_eq!(msi.sums_url.as_deref(), Some("https://example/sums-win"));
+
+        let dmg = asset_from(&assets, "macos-arm64.dmg").unwrap();
+        assert!(dmg.sha256.is_none());
+        assert_eq!(dmg.sums_url.as_deref(), Some("https://example/sums-mac"));
+        assert!(asset_from(&assets, "macos-x64.dmg").is_none());
+    }
+
+    #[test]
+    fn digest_and_sums_parse() {
+        assert!(parse_sha256_digest("sha256:abcd").is_none());
+        assert_eq!(
+            parse_sha256_digest(
+                "SHA256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+            )
+            .as_deref(),
+            Some("aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa")
+        );
+        let sums = "\
+# comment
+abcdef0123456789abcdef0123456789abcdef0123456789abcdef0123456789  other.txt
+bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb *score_sync-1.2.0-windows-x64.msi
+";
+        assert_eq!(
+            sha256_for_name(sums, "score_sync-1.2.0-windows-x64.msi").as_deref(),
+            Some("bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb")
+        );
+        assert!(sha256_for_name(sums, "missing.msi").is_none());
+    }
+
+    #[test]
+    fn latest_release_keeps_its_installer() {
+        let rels = vec![
+            GhRelease {
+                tag_name: "v1.1.0".into(),
+                html_url: "https://example/1.1.0".into(),
+                body: Some("### 主要变化\n- 旧\n".into()),
+                draft: false,
+                prerelease: false,
+                assets: Vec::new(),
+            },
+            GhRelease {
+                tag_name: "v1.2.0".into(),
+                html_url: "https://example/1.2.0".into(),
+                body: Some("### 主要变化\n- 新安装包\n".into()),
+                draft: false,
+                prerelease: false,
+                assets: sample_assets(),
+            },
+            GhRelease {
+                tag_name: "sidecars".into(),
+                html_url: "https://example/sidecars".into(),
+                body: None,
+                draft: false,
+                prerelease: false,
+                assets: Vec::new(),
+            },
+        ];
+        let UpdateCheck::Available(info) =
+            select_from_releases(rels, "1.0.0", Some("windows-x64.msi"))
+        else {
+            panic!("expected an update");
+        };
+        assert_eq!(info.latest, "1.2.0");
+        assert_eq!(info.changes.len(), 2);
+        assert_eq!(
+            info.asset.unwrap().name,
+            "score_sync-1.2.0-windows-x64.msi"
+        );
     }
 }

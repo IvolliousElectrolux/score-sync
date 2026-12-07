@@ -400,7 +400,10 @@ impl ScoreSyncApp {
         if matches!(
             self.dialog,
             Some(
-                DialogKind::UnsavedExit | DialogKind::UnsavedNew | DialogKind::UnsavedPhoto { .. }
+                DialogKind::UnsavedExit
+                    | DialogKind::UnsavedNew
+                    | DialogKind::UnsavedUpdate
+                    | DialogKind::UnsavedPhoto { .. }
             )
         ) {
             return;

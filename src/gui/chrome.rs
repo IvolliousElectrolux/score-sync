@@ -969,7 +969,10 @@ impl ScoreSyncApp {
         cx: &mut Context<Self>,
     ) -> impl IntoElement {
         // 关窗/新建确认必须盖过子面板错误, 否则「确定」被挡住也退不出.
-        if matches!(self.dialog, Some(DialogKind::UnsavedExit)) {
+        if matches!(
+            self.dialog,
+            Some(DialogKind::UnsavedExit | DialogKind::UnsavedUpdate)
+        ) {
             return self.unsaved_exit_dialog(cx).into_any_element();
         }
         if matches!(self.dialog, Some(DialogKind::UnsavedNew)) {
@@ -1022,6 +1025,7 @@ impl ScoreSyncApp {
             DialogKind::Info { title, body } => (title.clone(), body.clone()),
             DialogKind::UnsavedExit
             | DialogKind::UnsavedNew
+            | DialogKind::UnsavedUpdate
             | DialogKind::UnsavedPhoto { .. }
             | DialogKind::SwitchLayout { .. }
             | DialogKind::UpdateAvailable { .. } => unreachable!(),
@@ -1133,6 +1137,7 @@ impl ScoreSyncApp {
     }
 
     pub(super) fn unsaved_exit_dialog(&self, cx: &mut Context<Self>) -> impl IntoElement {
+        let updating = matches!(self.dialog, Some(DialogKind::UnsavedUpdate));
         div()
             .id("dialog_backdrop_unsaved")
             .absolute()
@@ -1168,7 +1173,11 @@ impl ScoreSyncApp {
                         div()
                             .text_sm()
                             .text_color(ui_kit::chrome(0x334155))
-                            .child(ui_kit::t_src("当前工程有未保存改动. 要在退出前保存吗?")),
+                            .child(if updating {
+                                ui_kit::t("update.unsaved_body")
+                            } else {
+                                ui_kit::t_src("当前工程有未保存改动. 要在退出前保存吗?")
+                            }),
                     )
                     .child(
                         div()
@@ -1178,10 +1187,14 @@ impl ScoreSyncApp {
                             .justify_end()
                             .child(self.btn(
                                 "exit_save",
-                                ui_kit::t_src("保存并退出"),
+                                if updating {
+                                    ui_kit::t("update.save_then")
+                                } else {
+                                    ui_kit::t_src("保存并退出")
+                                },
                                 true,
-                                |this, window, cx| {
-                                    // 保持 UnsavedExit 标记, 供保存成功后 quit
+                                move |this, window, cx| {
+                                    // 保持 UnsavedExit / UnsavedUpdate, 供保存成功后退出或更新.
                                     if this.project_path.is_some() {
                                         this.save_project(window, cx);
                                     } else {
@@ -1192,13 +1205,21 @@ impl ScoreSyncApp {
                             ))
                             .child(self.btn(
                                 "exit_discard",
-                                ui_kit::t_src("不保存退出"),
+                                if updating {
+                                    ui_kit::t("update.discard_then")
+                                } else {
+                                    ui_kit::t_src("不保存退出")
+                                },
                                 false,
-                                |this, _, cx| {
+                                move |this, _, cx| {
                                     this.dialog = None;
                                     this.dirty = false;
-                                    this.allow_close = true;
-                                    cx.quit();
+                                    if updating {
+                                        this.begin_update_download(cx);
+                                    } else {
+                                        this.allow_close = true;
+                                        cx.quit();
+                                    }
                                 },
                                 cx,
                             ))
@@ -1206,8 +1227,16 @@ impl ScoreSyncApp {
                                 "exit_cancel",
                                 ui_kit::t("dialog.cancel"),
                                 false,
-                                |this, _, cx| {
-                                    this.dismiss_dialog(cx);
+                                move |this, _, cx| {
+                                    if updating {
+                                        this.dialog = None;
+                                        if let Some(info) = this.update_offer.clone() {
+                                            this.pending_update = Some(info);
+                                        }
+                                        this.try_show_update_dialog(cx);
+                                    } else {
+                                        this.dismiss_dialog(cx);
+                                    }
                                 },
                                 cx,
                             )),
@@ -1440,21 +1469,60 @@ impl ScoreSyncApp {
     }
 
     pub(super) fn update_available_dialog(&self, cx: &mut Context<Self>) -> impl IntoElement {
-        let (current, latest, url, changes) = match &self.dialog {
+        let (current, latest, url, changes, can_apply) = match &self.dialog {
             Some(DialogKind::UpdateAvailable {
                 current,
                 latest,
                 url,
                 changes,
+                can_apply,
             }) => (
                 current.clone(),
                 latest.clone(),
                 url.clone(),
                 changes.clone(),
+                *can_apply,
             ),
             _ => return div().into_any_element(),
         };
-        let url_open = url.clone();
+        let downloading = self
+            .update_dl
+            .as_ref()
+            .is_some_and(|dl| matches!(dl.phase, UpdatePhase::Downloading));
+        let applying = self
+            .update_dl
+            .as_ref()
+            .is_some_and(|dl| matches!(dl.phase, UpdatePhase::Applying));
+        let failed = self.update_dl.as_ref().and_then(|dl| match &dl.phase {
+            UpdatePhase::Failed(message) => Some(message.clone()),
+            _ => None,
+        });
+        let manual = self
+            .update_dl
+            .as_ref()
+            .is_some_and(|dl| matches!(dl.phase, UpdatePhase::Manual));
+        let status = if let Some(dl) = self.update_dl.as_ref() {
+            match &dl.phase {
+                UpdatePhase::Downloading => Some(match dl.total {
+                    Some(total) if total > 0 => format!(
+                        "{} {} / {}",
+                        ui_kit::t("update.downloading"),
+                        format_bytes(dl.received),
+                        format_bytes(total)
+                    ),
+                    _ => format!(
+                        "{} {}",
+                        ui_kit::t("update.downloading"),
+                        format_bytes(dl.received)
+                    ),
+                }),
+                UpdatePhase::Applying => Some(ui_kit::t("update.applying").to_string()),
+                UpdatePhase::Failed(message) => Some(message.clone()),
+                UpdatePhase::Manual => Some(ui_kit::t("update.drag_dmg").to_string()),
+            }
+        } else {
+            None
+        };
         let mut notes = div()
             .id("update_notes")
             .flex()
@@ -1485,6 +1553,87 @@ impl ScoreSyncApp {
                 }
                 notes = notes.child(block);
             }
+        }
+        let mut actions = div()
+            .flex_shrink_0()
+            .flex()
+            .flex_row()
+            .gap_2()
+            .justify_end();
+        if downloading {
+            actions = actions.child(self.btn(
+                "update_cancel",
+                ui_kit::t("dialog.cancel"),
+                false,
+                |this, _, cx| {
+                    this.cancel_update_download();
+                    cx.notify();
+                },
+                cx,
+            ));
+        } else if failed.is_some() {
+            let page = url.clone();
+            actions = actions
+                .child(self.btn(
+                    "update_retry",
+                    ui_kit::t("update.retry"),
+                    true,
+                    |this, _, cx| this.start_update_install(cx),
+                    cx,
+                ))
+                .child(self.btn(
+                    "update_open",
+                    ui_kit::t("update.open_page"),
+                    false,
+                    move |this, _, cx| {
+                        crate::update::open_in_browser(&page);
+                        this.close_update_dialog(cx);
+                    },
+                    cx,
+                ))
+                .child(self.btn(
+                    "update_later",
+                    ui_kit::t("update.later"),
+                    false,
+                    |this, _, cx| this.close_update_dialog(cx),
+                    cx,
+                ));
+        } else if can_apply && !manual && !applying {
+            actions = actions
+                .child(self.btn(
+                    "update_now",
+                    ui_kit::t("update.install_now"),
+                    true,
+                    |this, _, cx| this.start_update_install(cx),
+                    cx,
+                ))
+                .child(self.btn(
+                    "update_later",
+                    ui_kit::t("update.later"),
+                    false,
+                    |this, _, cx| this.close_update_dialog(cx),
+                    cx,
+                ));
+        } else if !applying {
+            let page = url.clone();
+            actions = actions
+                .child(self.btn(
+                    "update_open",
+                    ui_kit::t("update.open_page"),
+                    true,
+                    move |this, _, cx| {
+                        crate::update::open_in_browser(&page);
+                        this.close_update_dialog(cx);
+                    },
+                    cx,
+                ))
+                .child(self.btn(
+                    "update_later",
+                    ui_kit::t("update.later"),
+                    false,
+                    |this, _, cx| this.close_update_dialog(cx),
+                    cx,
+                ));
         }
         div()
             .id("dialog_backdrop_update")
@@ -1586,35 +1735,27 @@ impl ScoreSyncApp {
                         .flex_1()
                         .min_h(px(0.)),
                     )
-                    .child(
-                        div()
-                            .flex_shrink_0()
-                            .flex()
-                            .flex_row()
-                            .gap_2()
-                            .justify_end()
-                            .child(self.btn(
-                                "update_open",
-                                ui_kit::t_src("打开下载页"),
-                                true,
-                                move |this, _, cx| {
-                                    crate::update::open_in_browser(&url_open);
-                                    this.dismiss_dialog(cx);
-                                },
-                                cx,
-                            ))
-                            .child(self.btn(
-                                "update_later",
-                                ui_kit::t_src("以后再说"),
-                                false,
-                                |this, _, cx| {
-                                    this.dialog = None;
-                                    cx.notify();
-                                },
-                                cx,
-                            )),
-                    ),
+                    .when_some(status, |card, text| {
+                        card.child(
+                            div()
+                                .flex_shrink_0()
+                                .text_sm()
+                                .text_color(ui_kit::chrome(0x334155))
+                                .child(text),
+                        )
+                    })
+                    .child(actions),
             )
             .into_any_element()
+    }
+}
+
+fn format_bytes(n: u64) -> String {
+    if n >= 1024 * 1024 {
+        format!("{:.1} MB", n as f64 / 1_048_576.0)
+    } else if n >= 1024 {
+        format!("{:.0} KB", n as f64 / 1024.0)
+    } else {
+        format!("{n} B")
     }
 }

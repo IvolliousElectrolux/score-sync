@@ -1,0 +1,118 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- 当前用户安装, 默认 %LocalAppData%\Programs\Score Sync, 不需要管理员. -->
+<Wix xmlns="http://wixtoolset.org/schemas/v4/wxs"
+     xmlns:ui="http://wixtoolset.org/schemas/v4/wxs/ui">
+  <Package Name="Score Sync"
+           Manufacturer="IvolliousElectrolux"
+           Version="$(var.ProductVersion)"
+           UpgradeCode="7F3A9C2E-1B64-4E8D-A5F0-6C2D8E91B047"
+           Scope="perUser"
+           Language="2052"
+           Compressed="yes">
+    <MajorUpgrade AllowSameVersionUpgrades="yes"
+                  DowngradeErrorMessage="已安装更新的版本." />
+    <MediaTemplate EmbedCab="yes" />
+
+    <Icon Id="AppIcon.ico" SourceFile="$(var.RepoRoot)/assets/app.ico" />
+    <Property Id="ARPPRODUCTICON" Value="AppIcon.ico" />
+    <!-- 程序内更新传入 AUTOLAUNCH=1, 装完再打开. 手动安装不传, 不会自己启动. -->
+    <Property Id="AUTOLAUNCH" Secure="yes" />
+
+    <WixVariable Id="WixUILicenseRtf" Value="$(var.RepoRoot)/installer/windows/license.rtf" />
+    <ui:WixUI Id="WixUI_InstallDir" InstallDirectory="INSTALLFOLDER" />
+
+    <StandardDirectory Id="PerUserProgramFilesFolder">
+      <Directory Id="INSTALLFOLDER" Name="Score Sync">
+        <Component Id="CmpRemoveInstallDir" Guid="5FB13274-806E-4EC9-AA25-B37091CE4268">
+          <RemoveFolder Id="RmInstallDir" Directory="INSTALLFOLDER" On="uninstall" />
+          <RegistryValue Root="HKCU"
+                         Key="Software\ScoreSync"
+                         Name="RemoveFolder"
+                         Type="integer"
+                         Value="1"
+                         KeyPath="yes" />
+        </Component>
+      </Directory>
+    </StandardDirectory>
+
+    <StandardDirectory Id="ProgramMenuFolder">
+      <Component Id="CmpStartMenu" Guid="60C24385-917F-4FDA-8B36-C481A2DF5379">
+        <Shortcut Id="ScoreSyncShortcut"
+                  Name="Score Sync"
+                  Description="曲谱同步"
+                  Target="[#ScoreSyncExe]"
+                  WorkingDirectory="INSTALLFOLDER"
+                  Icon="AppIcon.ico" />
+        <RegistryValue Root="HKCU"
+                       Key="Software\ScoreSync"
+                       Name="StartMenu"
+                       Type="integer"
+                       Value="1"
+                       KeyPath="yes" />
+      </Component>
+    </StandardDirectory>
+
+    <ComponentGroup Id="AppFiles">
+      <Component Id="CmpScoreSyncExe" Guid="8A1C4E2F-6B3D-4F19-9C70-2E5A8B1D4C63" Directory="INSTALLFOLDER">
+        <File Id="ScoreSyncExe" Source="$(var.StageDir)/score_sync.exe" KeyPath="no" />
+        <RegistryValue Root="HKCU" Key="Software\ScoreSync\Files" Name="score_sync.exe" Type="integer" Value="1" KeyPath="yes" />
+      </Component>
+      <Component Id="CmpPdfium" Guid="1B7D9E30-4C2A-4A85-B6E1-7F3C5D8A0E24" Directory="INSTALLFOLDER">
+        <File Id="PdfiumDll" Source="$(var.StageDir)/pdfium.dll" KeyPath="no" />
+        <RegistryValue Root="HKCU" Key="Software\ScoreSync\Files" Name="pdfium.dll" Type="integer" Value="1" KeyPath="yes" />
+      </Component>
+      <Component Id="CmpFfmpeg" Guid="2C8E0F41-5D3B-4B96-A7F2-804D6E9B1F35" Directory="INSTALLFOLDER">
+        <File Id="FfmpegExe" Source="$(var.StageDir)/ffmpeg.exe" KeyPath="no" />
+        <RegistryValue Root="HKCU" Key="Software\ScoreSync\Files" Name="ffmpeg.exe" Type="integer" Value="1" KeyPath="yes" />
+      </Component>
+      <Component Id="CmpFfmpegCopying" Guid="3D9F1052-6E4C-4CA7-8803-915E7FAC2046" Directory="INSTALLFOLDER">
+        <File Id="FfmpegCopying" Source="$(var.StageDir)/ffmpeg-COPYING.txt" KeyPath="no" />
+        <RegistryValue Root="HKCU" Key="Software\ScoreSync\Files" Name="ffmpeg-COPYING.txt" Type="integer" Value="1" KeyPath="yes" />
+      </Component>
+      <Component Id="CmpFfmpegSource" Guid="4EA02163-7F5D-4DB8-9914-A26F80BD3157" Directory="INSTALLFOLDER">
+        <File Id="FfmpegSource" Source="$(var.StageDir)/ffmpeg-SOURCE.txt" KeyPath="no" />
+        <RegistryValue Root="HKCU" Key="Software\ScoreSync\Files" Name="ffmpeg-SOURCE.txt" Type="integer" Value="1" KeyPath="yes" />
+      </Component>
+    </ComponentGroup>
+
+    <Component Id="CmpFileAssoc" Guid="71D35496-A280-40EB-9C47-D592B3E0648A" Directory="INSTALLFOLDER">
+      <RegistryKey Root="HKCU" Key="Software\Classes\.staffcrop">
+        <RegistryValue Type="string" Value="ScoreSync.staffcrop" KeyPath="yes" />
+      </RegistryKey>
+      <RegistryKey Root="HKCU" Key="Software\Classes\ScoreSync.staffcrop">
+        <RegistryValue Type="string" Value="Score Sync 工程" />
+      </RegistryKey>
+      <RegistryKey Root="HKCU" Key="Software\Classes\ScoreSync.staffcrop\DefaultIcon">
+        <RegistryValue Type="string" Value="&quot;[#ScoreSyncExe]&quot;,0" />
+      </RegistryKey>
+      <RegistryKey Root="HKCU" Key="Software\Classes\ScoreSync.staffcrop\shell\open\command">
+        <RegistryValue Type="string" Value="&quot;[#ScoreSyncExe]&quot; &quot;%1&quot;" />
+      </RegistryKey>
+    </Component>
+
+    <Component Id="CmpInstallMarker" Guid="82E465A7-B391-41FC-8D58-E6A3C4F1759B" Directory="INSTALLFOLDER">
+      <RegistryKey Root="HKCU" Key="Software\ScoreSync">
+        <RegistryValue Name="InstallDir" Type="string" Value="[INSTALLFOLDER]" />
+        <RegistryValue Name="InstallType" Type="string" Value="msi" KeyPath="yes" />
+      </RegistryKey>
+    </Component>
+
+    <Feature Id="Main" Level="1">
+      <ComponentGroupRef Id="AppFiles" />
+      <ComponentRef Id="CmpRemoveInstallDir" />
+      <ComponentRef Id="CmpStartMenu" />
+      <ComponentRef Id="CmpFileAssoc" />
+      <ComponentRef Id="CmpInstallMarker" />
+    </Feature>
+
+    <CustomAction Id="LaunchApp"
+                  Directory="INSTALLFOLDER"
+                  ExeCommand="&quot;[#ScoreSyncExe]&quot;"
+                  Execute="immediate"
+                  Impersonate="yes"
+                  Return="asyncNoWait" />
+    <InstallExecuteSequence>
+      <Custom Action="LaunchApp" After="InstallFinalize" Condition="AUTOLAUNCH=1 AND NOT REMOVE" />
+    </InstallExecuteSequence>
+  </Package>
+</Wix>

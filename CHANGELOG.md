@@ -1,5 +1,9 @@
 # Changelog
 
+## 1.10.0
+- 发布: Windows 增加 MSI, 装到当前用户的 `%LocalAppData%\Programs\Score Sync`, 并登记 `.staffcrop`. macOS 每个架构增加 DMG, 应用内声明 `.staffcrop`, 并用临时签名保证 Apple Silicon 能打开
+- 更新: 用 MSI 或 DMG 安装的, 可以在新版本窗口里直接下载并替换, 然后重新打开. 压缩包解压的版本仍打开下载页. 下载会按 GitHub 给出的 SHA256 校验
+
 ## 1.9.11
 - macOS: 安装包改为 `Score Sync.app`. Finder 显示应用图标, 不再是没有图标的 Unix 可执行文件. ffmpeg 和 libpdfium 放在应用内可执行文件旁边
 - 视频: 导出 HEVC / AV1 的静止页按导出帧率重复这一页的帧数. 码流帧率和容器一致, 切页不再越切越偏

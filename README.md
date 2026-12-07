@@ -99,15 +99,18 @@ cargo run -r -- path\to\project.staffcrop
 ```
 
 发行包由 Actions 打, 不在本机编完再上传. 推送 `v*` 标签, 或在 Actions 页手动跑
-(可填已有标签把 zip 挂上去):
+(可填已有标签把安装包挂上去):
 
 - `.github/workflows/macos.yml`: macos-15 上用 `release` 编 arm64 与 x64 (x64 交叉编译),
-  打成 `Score Sync.app` (图标来自 `assets/app.ico`), 再上传 `score_sync-<ver>-macos-arm64.zip` / `macos-x64.zip`.
-  ffmpeg 和 `libpdfium.dylib` 放在 `Contents/MacOS/`, 与可执行文件同目录
-- `.github/workflows/windows.yml`: windows-2025 上用 `release-max` 编 x64, `upx --best --lzma`
-  后再上传 `score_sync-<ver>-windows-x64.zip`
+  打成 `Score Sync.app` (图标来自 `assets/app.ico`), 再做成 DMG.
+  上传 `score_sync-<ver>-macos-arm64.zip` / `.dmg` 和 `macos-x64` 的同样两份.
+  ffmpeg 和 `libpdfium.dylib` 放在 `Contents/MacOS/`, 与可执行文件同目录.
+  DMG 里还有指向「应用程序」的替身. 没有 Apple 公证, 第一次从浏览器打开需要右键打开.
+- `.github/workflows/windows.yml`: windows-2025 上用 `release-max` 编 x64, `upx --best --lzma`,
+  再用 WiX 打 per-user MSI, 默认装到 `%LocalAppData%\Programs\Score Sync`.
+  上传 `score_sync-<ver>-windows-x64.zip` 和同名 `.msi`. 没有代码签名, 第一次安装会有 SmartScreen 提示.
 
-两边都带上 sidecars 里的裁剪 ffmpeg 和 pdfium 6406. 时间轴对齐小工具只在 v1.3.10 发过, 之后不再随版附带.
+zip 解压后直接运行的, 发现新版本时仍打开下载页. 用 MSI 或 DMG 装好的, 可以在更新窗口里下载, 校验后替换并重新打开. 两边都带上 sidecars 里的裁剪 ffmpeg 和 pdfium 6406, 并附 `SHA256SUMS-*.txt`. 时间轴对齐小工具只在 v1.3.10 发过, 之后不再随版附带.
 
 ## 工程格式
 
@@ -160,6 +163,10 @@ score_sync/           # 主程序 (本仓库根, Cargo workspace)
   `W` 刷入下一张, `X` 交叠下一张 (特效轨道有选区时从选区开头持续到结束, 播放头不动; 否则在播放头切页并附 1 秒), `I`/`O` 标记淡入/淡出, 轨道区 `Ctrl+滚轮` 缩放; 预览按素材自身比例装进 16:9, 不拉扁
 
 ## 版本摘要
+
+### 1.10.0
+- 发布: Windows 增加 MSI, 装到当前用户的 `%LocalAppData%\Programs\Score Sync`, 并登记 `.staffcrop`. macOS 每个架构增加 DMG, 应用内声明 `.staffcrop`, 并用临时签名保证 Apple Silicon 能打开
+- 更新: 用 MSI 或 DMG 安装的, 可以在新版本窗口里直接下载并替换, 然后重新打开. 压缩包解压的版本仍打开下载页. 下载会按 GitHub 给出的 SHA256 校验
 
 ### 1.9.11
 - macOS: 安装包改为 `Score Sync.app`. Finder 显示应用图标, 不再是没有图标的 Unix 可执行文件. ffmpeg 和 libpdfium 放在应用内可执行文件旁边

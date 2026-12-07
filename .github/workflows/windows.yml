@@ -1,6 +1,6 @@
 # Windows 发行包: 在 GitHub 的 windows-2025 runner 上用 release-max 编译并 UPX.
-# ffmpeg 不在本 workflow 里编, 从 sidecars 拉 ffmpeg.yml 编好的裁剪版.
-# 触发: 推送 v* 标签, 或 Actions 页手动 workflow_dispatch (可填已有 tag 把 zip 挂上去).
+# 同时打 per-user MSI (WiX). ffmpeg 不在本 workflow 里编, 从 sidecars 拉裁剪版.
+# 触发: 推送 v* 标签, 或 Actions 页手动 workflow_dispatch (可填已有 tag 把 zip / msi 挂上去).
 
 name: Windows
 
@@ -112,11 +112,119 @@ jobs:
           "STAGE=$stage" | Out-File -FilePath $env:GITHUB_ENV -Append -Encoding utf8NoBOM
           Get-ChildItem $stage, "$stage.zip" | Format-Table Name, Length
 
+      - name: Cache WiX
+        uses: actions/cache@v4
+        with:
+          path: |
+            ~\.nuget\packages
+            ~\.dotnet\tools
+            ~\.wix
+          key: wix-7.0.1-${{ runner.os }}
+
+      - name: Build MSI and install it
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = "Stop"
+          $PSNativeCommandUseErrorActionPreference = $false
+          if ($env:STAGE -notmatch '^score_sync-(.+)-windows-x64$') {
+            throw "unexpected stage name: $env:STAGE"
+          }
+          $ver = $Matches[1]
+          $repo = (Get-Location).Path.Replace('\', '/')
+          $stageDir = (Join-Path (Get-Location) $env:STAGE).Replace('\', '/')
+          $wix = Join-Path $env:USERPROFILE ".dotnet\tools\wix.exe"
+          dotnet tool update --global wix --version 7.0.1
+          if ($LASTEXITCODE -ne 0) {
+            dotnet tool install --global wix --version 7.0.1
+            if ($LASTEXITCODE -ne 0) { throw "dotnet tool install wix failed" }
+          }
+          & $wix extension add -g WixToolset.UI.wixext/7.0.1
+          if ($LASTEXITCODE -ne 0) { throw "wix extension add failed" }
+          $msiPath = Join-Path (Get-Location) "$env:STAGE.msi"
+          & $wix @(
+            'build', 'installer/windows/score_sync.wxs',
+            '-ext', 'WixToolset.UI.wixext',
+            '-culture', 'zh-cn',
+            '-arch', 'x64',
+            "-dProductVersion=$ver",
+            "-dStageDir=$stageDir",
+            "-dRepoRoot=$repo",
+            '-o', $msiPath
+          )
+          if ($LASTEXITCODE -ne 0) { throw "wix build failed: $LASTEXITCODE" }
+          & $wix msi validate $msiPath
+          if ($LASTEXITCODE -ne 0) { throw "wix msi validate failed: $LASTEXITCODE" }
+
+          $installed = $false
+          try {
+            $log = Join-Path (Get-Location) "msi-install.log"
+            Write-Host "msiexec /i $msiPath"
+            $proc = Start-Process msiexec.exe -ArgumentList @('/i', $msiPath, '/qn', '/norestart', '/l*v', $log) -PassThru
+            if (-not $proc.WaitForExit(180000)) {
+              Stop-Process -Id $proc.Id -Force -ErrorAction SilentlyContinue
+              throw "install timed out"
+            }
+            if ($proc.ExitCode -ne 0 -and $proc.ExitCode -ne 3010) {
+              Get-Content $log -Tail 100
+              throw "install failed: $($proc.ExitCode)"
+            }
+            $installed = $true
+            $destDir = Join-Path $env:LOCALAPPDATA "Programs\Score Sync"
+            foreach ($name in @('score_sync.exe', 'pdfium.dll', 'ffmpeg.exe', 'ffmpeg-COPYING.txt', 'ffmpeg-SOURCE.txt')) {
+              $file = Join-Path $destDir $name
+              if (-not (Test-Path $file)) { throw "missing $file" }
+              Write-Host "installed $file"
+            }
+            $marker = Get-ItemProperty 'HKCU:\Software\ScoreSync'
+            if ($marker.InstallType -ne 'msi') { throw "InstallType is $($marker.InstallType)" }
+            $ext = (Get-Item 'HKCU:\Software\Classes\.staffcrop').GetValue('')
+            if ($ext -ne 'ScoreSync.staffcrop') { throw ".staffcrop is $ext" }
+            $lnk = Join-Path $env:APPDATA "Microsoft\Windows\Start Menu\Programs\Score Sync.lnk"
+            if (-not (Test-Path $lnk)) { throw "missing shortcut $lnk" }
+            Write-Host "registry and shortcut ok"
+
+            $ulog = Join-Path (Get-Location) "msi-uninstall.log"
+            $proc = Start-Process msiexec.exe -ArgumentList @('/x', $msiPath, '/qn', '/norestart', '/l*v', $ulog) -PassThru
+            if (-not $proc.WaitForExit(180000)) {
+              Stop-Process -Id $proc.Id -Force -ErrorAction SilentlyContinue
+              throw "uninstall timed out"
+            }
+            if ($proc.ExitCode -ne 0 -and $proc.ExitCode -ne 3010) {
+              Get-Content $ulog -Tail 100
+              throw "uninstall failed: $($proc.ExitCode)"
+            }
+            $installed = $false
+            $exe = Join-Path $destDir "score_sync.exe"
+            if (Test-Path $exe) { throw "exe still present after uninstall" }
+            $left = Get-ItemProperty 'HKCU:\Software\ScoreSync' -ErrorAction SilentlyContinue
+            if ($left -and $left.InstallType) { throw "InstallType remains" }
+            if (Test-Path 'HKCU:\Software\Classes\ScoreSync.staffcrop\shell\open\command') {
+              throw "file association remains"
+            }
+            if (Test-Path $lnk) { throw "shortcut remains" }
+            Write-Host "uninstall removed files, registry, and shortcut"
+          } finally {
+            if ($installed) {
+              Start-Process msiexec.exe -ArgumentList @('/x', $msiPath, '/qn', '/norestart') -Wait | Out-Null
+            }
+          }
+
+          $sums = Join-Path (Get-Location) "SHA256SUMS-windows.txt"
+          $lines = foreach ($file in @("$env:STAGE.zip", "$env:STAGE.msi")) {
+            $hash = (Get-FileHash -Algorithm SHA256 (Join-Path (Get-Location) $file)).Hash.ToLower()
+            "{0}  {1}" -f $hash, (Split-Path $file -Leaf)
+          }
+          $lines | Set-Content -Encoding ascii $sums
+          Get-Content $sums
+
       - name: Upload workflow artifact
         uses: actions/upload-artifact@v4
         with:
           name: ${{ env.STAGE }}
-          path: ${{ env.STAGE }}.zip
+          path: |
+            ${{ env.STAGE }}.zip
+            ${{ env.STAGE }}.msi
+            SHA256SUMS-windows.txt
 
       - name: Attach zip to GitHub Release
         shell: pwsh
@@ -147,5 +255,5 @@ jobs:
             gh release create $tag --title $tag --notes "Score Sync $tag"
             if ($LASTEXITCODE -ne 0) { throw "gh release create failed" }
           }
-          gh release upload $tag "$env:STAGE.zip" --clobber
+          gh release upload $tag "$env:STAGE.zip" "$env:STAGE.msi" "SHA256SUMS-windows.txt" --clobber
           if ($LASTEXITCODE -ne 0) { throw "gh release upload failed" }

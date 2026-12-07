@@ -39,7 +39,7 @@ use gpui::actions;
 
 pub(crate) use std::collections::{HashMap, HashSet};
 pub(crate) use std::path::PathBuf;
-pub(crate) use std::sync::atomic::{AtomicU64, Ordering};
+pub(crate) use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 pub(crate) use std::sync::Arc;
 pub(crate) use std::time::{Duration, Instant};
 
@@ -339,6 +339,12 @@ pub(crate) struct ScoreSyncApp {
     btn_press: Option<SharedString>,
     /// 启动检查到的更新; 等当前对话框关掉后再弹出.
     pending_update: Option<crate::update::UpdateInfo>,
+    /// 正在显示的更新. 未保存确认和下载失败后还要用它.
+    update_offer: Option<crate::update::UpdateInfo>,
+    /// 下载 / 安装进度. 对话框本身仍是 `UpdateAvailable`.
+    update_dl: Option<UpdateDownload>,
+    /// 忽略过期下载线程的结果.
+    update_gen: u64,
     /// 页图未就绪, 等加载后再识别.
     pending_redetect: bool,
     /// 「输出组合」列表按页分桶+排序的缓存 (`group_list_rows_in` 用), 避免
@@ -597,6 +603,9 @@ impl ScoreSyncApp {
             tab_close_press: None,
             btn_press: None,
             pending_update: None,
+            update_offer: None,
+            update_dl: None,
+            update_gen: 0,
             pending_redetect: false,
             group_by_page_cache: std::cell::RefCell::new(None),
             mem_last_accounted: 0,
@@ -1466,9 +1475,18 @@ impl gpui::AssetSource for HeaderIcons {
 }
 
 pub fn run_gui(initial: Vec<PathBuf>) {
-    Application::new()
-        .with_assets(HeaderIcons)
-        .run(move |cx: &mut App| {
+    let (open_tx, open_rx) = async_channel::unbounded::<Vec<PathBuf>>();
+    let app = Application::new().with_assets(HeaderIcons);
+    app.on_open_urls(move |urls| {
+        let paths = urls
+            .iter()
+            .filter_map(|url| crate::update_apply::file_url_to_path(url))
+            .collect::<Vec<_>>();
+        if !paths.is_empty() {
+            let _ = open_tx.send_blocking(paths);
+        }
+    });
+    app.run(move |cx: &mut App| {
             ui_kit::load_prefs_from_disk();
             keymap::install(cx);
             let (bounds, display_id) = remembered_window_bounds(cx);
@@ -1489,7 +1507,10 @@ pub fn run_gui(initial: Vec<PathBuf>) {
                         app.focus_handle.focus(window);
                         app
                     });
-                    entity.update(cx, |app, cx| app.watch_window_placement(window, cx));
+                    entity.update(cx, |app, cx| {
+                        app.watch_window_placement(window, cx);
+                        app.watch_opened_urls(open_rx, cx);
+                    });
                     let weak = entity.downgrade();
                     window.on_window_should_close(cx, move |window, cx| {
                         let Some(entity) = weak.upgrade() else {

@@ -4674,6 +4674,7 @@ dependencies = [
  "score_video",
  "serde",
  "serde_json",
+ "sha2 0.10.9",
  "smallvec",
  "thiserror 2.0.19",
  "ui_kit",

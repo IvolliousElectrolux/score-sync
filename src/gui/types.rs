@@ -2,6 +2,8 @@
 
 use std::collections::{HashMap, HashSet};
 use std::path::PathBuf;
+use std::sync::atomic::AtomicBool;
+use std::sync::Arc;
 
 use crate::model::{Group, Page, Region};
 use gpui::{Pixels, Point, SharedString};
@@ -184,7 +186,7 @@ pub(crate) const HELP_TEMPLATE: &str = "\
   标题栏未保存改动显示 *; 异步保存中改为转圈提示.\n\
   {ms}M 把当前内存分项写到状态栏与 %TEMP%/score_sync_trace.log (页图/底色/贴图/蒙版/视频池); `SCORE_SYNC_TRACE=1` 时每 2 秒自动采样.\n\
   视频终稿缓存在工程旁 `.staffcrop.cache/pool/` (不打进 zip); 切到视频面板时按当前组合重建, 已删除组合的旧文件会清掉.\n\
-  设置里可以改配色, 语言和快捷键. 若开着「启动时检查更新」且已联网, 会检查 GitHub, 有新版本则弹出当前到最新之间的版本摘要. 键位以设置为准, 下面列出的是默认方案.\n\
+  设置里可以改配色, 语言和快捷键. 若开着「启动时检查更新」且已联网, 会检查 GitHub, 有新版本则弹出当前到最新之间的版本摘要. 用 MSI 或 DMG 安装的可以直接更新并重新打开; 解压的压缩包仍打开下载页. 键位以设置为准, 下面列出的是默认方案.\n\
   PDF: 以路径和文字为主的页保持矢量 (工程里嵌 PDF, 分块坐标是 point, 不落整页 PNG). 放大时按视口重光栅. 成片在没有底色时大约按页宽 1600px, 有底色时对齐目标分辨率. 铺满扫描图、几乎没有路径的页仍走分辨率框 (默认标记尺寸×3; 页内图像更大则按图像像素预填), 导出使用导入后的像素, 不会再放大.\n\
   PDF 导入依赖 pdfium、视频导出依赖 ffmpeg, 需把对应文件放在程序所在目录 (或系统 PATH) 下.";
 
@@ -267,7 +269,7 @@ Other:\n\
   The right side switches Blocks / Background / Mask / Video.\n\
   Title-bar icons: new, open, save, save as, help, settings. A * means unsaved; a spinner means saving or opening a project.\n\
   Shortcuts can be changed in Settings. The keys above are the defaults.\n\
-  If Check for updates on startup is on and the machine is online, GitHub is checked once.\n\
+  If Check for updates on startup is on and the machine is online, GitHub is checked once. An MSI or DMG install can update from that window and reopen; a zip build opens the download page.\n\
   PDF and video export need pdfium and ffmpeg beside the program or on PATH.\n\
 ";
 
@@ -491,6 +493,8 @@ pub(crate) enum DialogKind {
     SwitchLayout {
         to_spread: bool,
     },
+    /// 安装更新前有未保存改动
+    UnsavedUpdate,
     /// GitHub 上有更新的正式版
     UpdateAvailable {
         current: String,
@@ -498,7 +502,23 @@ pub(crate) enum DialogKind {
         url: String,
         /// 比当前新的各正式版 (新的在前): (版本号, 条目)
         changes: Vec<(String, Vec<String>)>,
+        /// MSI / DMG 安装, 并且这个版本带了对应的安装包.
+        can_apply: bool,
     },
+}
+
+pub(crate) enum UpdatePhase {
+    Downloading,
+    Applying,
+    Failed(String),
+    Manual,
+}
+
+pub(crate) struct UpdateDownload {
+    pub received: u64,
+    pub total: Option<u64>,
+    pub phase: UpdatePhase,
+    pub cancel: Arc<AtomicBool>,
 }
 
 pub(crate) struct TabContextMenu {

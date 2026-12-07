@@ -3,7 +3,7 @@ resolver = "2"
 members = [".", "crates/apply_bg", "crates/mask_tool", "crates/score_video", "crates/photo_edit", "crates/vector_edit", "crates/ui_kit"]
 
 [workspace.package]
-version = "1.9.11"
+version = "1.10.0"
 edition = "2021"
 license = "MIT"
 
@@ -27,6 +27,7 @@ pdfium-render = { version = "0.8", default-features = false, features = ["pdfium
 rfd = "0.15"
 score_video = { path = "crates/score_video" }
 serde = { version = "1", features = ["derive"] }
+sha2 = "0.10"
 serde_json = "1"
 smallvec = "1"
 uuid = { version = "1", features = ["v4"] }
