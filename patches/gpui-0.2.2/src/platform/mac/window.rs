@@ -906,6 +906,59 @@ impl MacWindow {
         }
     }
 
+    /// 从 Dock 或再次启动唤回已经在跑的进程.
+    /// 最小化, 隐藏, 或被挡住停掉显示链之后, 只激活进程不会把窗口画出来.
+    /// 返回是否还有本应用的窗口.
+    pub fn reactivate_existing() -> bool {
+        unsafe {
+            let app = NSApplication::sharedApplication(nil);
+            let _: () = msg_send![app, unhide: nil];
+            let windows: id = msg_send![app, windows];
+            if windows.is_null() {
+                return false;
+            }
+            let count: NSUInteger = msg_send![windows, count];
+            let mut any = false;
+            for i in 0..count {
+                let window: id = msg_send![windows, objectAtIndex: i];
+                if window.is_null() || !msg_send![window, isKindOfClass: WINDOW_CLASS] {
+                    continue;
+                }
+                any = true;
+                let miniaturized: BOOL = msg_send![window, isMiniaturized];
+                if miniaturized == YES {
+                    let _: () = msg_send![window, deminiaturize: nil];
+                }
+                let _: () = msg_send![window, makeKeyAndOrderFront: nil];
+                resume_window_rendering(window);
+            }
+            if any {
+                let _: () = msg_send![app, activateIgnoringOtherApps: YES];
+            }
+            any
+        }
+    }
+
+    /// 切回前台时把停掉的显示链拉起来并补一帧. 不改窗口叠放,
+    /// 避免盖住正在用的打开文件面板.
+    pub fn resume_rendering() {
+        unsafe {
+            let app = NSApplication::sharedApplication(nil);
+            let windows: id = msg_send![app, windows];
+            if windows.is_null() {
+                return;
+            }
+            let count: NSUInteger = msg_send![windows, count];
+            for i in 0..count {
+                let window: id = msg_send![windows, objectAtIndex: i];
+                if window.is_null() || !msg_send![window, isKindOfClass: WINDOW_CLASS] {
+                    continue;
+                }
+                resume_window_rendering(window);
+            }
+        }
+    }
+
     pub fn get_user_tabbing_preference() -> Option<UserTabbingPreference> {
         unsafe {
             let defaults: id = NSUserDefaults::standardUserDefaults();
@@ -1588,6 +1641,23 @@ fn get_scale_factor(native_window: id) -> f32 {
     // it was rendered for real.
     // Regardless, attempt to avoid the issue here.
     if factor == 0.0 { 2. } else { factor }
+}
+
+unsafe fn resume_window_rendering(window: id) {
+    let state = unsafe { get_window_state(&*window) };
+    let mut lock = state.lock();
+    if lock.display_link.is_some() {
+        return;
+    }
+    lock.start_display_link();
+    let Some(mut callback) = lock.request_frame_callback.take() else {
+        return;
+    };
+    drop(lock);
+    callback(RequestFrameOptions::default());
+    unsafe { get_window_state(&*window) }
+        .lock()
+        .request_frame_callback = Some(callback);
 }
 
 unsafe fn get_window_state(object: &Object) -> Arc<Mutex<MacWindowState>> {

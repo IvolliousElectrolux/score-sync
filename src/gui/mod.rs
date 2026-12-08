@@ -1486,57 +1486,75 @@ pub fn run_gui(initial: Vec<PathBuf>) {
             let _ = open_tx.send_blocking(paths);
         }
     });
-    app.run(move |cx: &mut App| {
-        ui_kit::load_prefs_from_disk();
-        keymap::install(cx);
-        let (bounds, display_id) = remembered_window_bounds(cx);
-        let initial = initial.clone();
-        cx.open_window(
-            WindowOptions {
-                window_bounds: Some(bounds),
-                display_id,
-                titlebar: Some(gpui::TitlebarOptions {
-                    title: Some("曲谱同步 / Score Sync".into()),
-                    ..Default::default()
-                }),
-                ..Default::default()
-            },
-            move |window, cx| {
-                let entity = cx.new(|cx| {
-                    let app = ScoreSyncApp::new(cx, initial.clone());
-                    app.focus_handle.focus(window);
-                    app
-                });
-                entity.update(cx, |app, cx| {
-                    app.watch_window_placement(window, cx);
-                    app.watch_opened_urls(open_rx, cx);
-                });
-                let weak = entity.downgrade();
-                window.on_window_should_close(cx, move |window, cx| {
-                    let Some(entity) = weak.upgrade() else {
-                        return true;
-                    };
-                    entity.update(cx, |app, cx| {
-                        app.store_window_placement(window);
-                        if app.allow_close {
-                            return true;
-                        }
-                        app.dismiss_error_overlays(cx);
-                        app.refresh_dirty_from_panels(cx);
-                        if !app.dirty {
-                            return true;
-                        }
-                        app.dialog = Some(DialogKind::UnsavedExit);
-                        cx.notify();
-                        false
-                    })
-                });
-                entity
-            },
-        )
-        .unwrap();
+    // 红按钮关掉窗口后进程还在. Dock 再点一次时, 没有窗口就再开一个.
+    let reopen_initial = initial.clone();
+    app.on_reopen(move |cx| {
+        if !cx.windows().is_empty() {
+            return;
+        }
+        let (_tx, rx) = async_channel::unbounded();
+        open_main_window(cx, reopen_initial.clone(), rx);
         cx.activate(true);
     });
+    app.run(move |cx: &mut App| {
+        open_main_window(cx, initial, open_rx);
+        cx.activate(true);
+    });
+}
+
+fn open_main_window(
+    cx: &mut App,
+    initial: Vec<PathBuf>,
+    open_rx: async_channel::Receiver<Vec<PathBuf>>,
+) {
+    ui_kit::load_prefs_from_disk();
+    keymap::install(cx);
+    let (bounds, display_id) = remembered_window_bounds(cx);
+    let initial = initial.clone();
+    cx.open_window(
+        WindowOptions {
+            window_bounds: Some(bounds),
+            display_id,
+            titlebar: Some(gpui::TitlebarOptions {
+                title: Some("曲谱同步 / Score Sync".into()),
+                ..Default::default()
+            }),
+            ..Default::default()
+        },
+        move |window, cx| {
+            let entity = cx.new(|cx| {
+                let app = ScoreSyncApp::new(cx, initial.clone());
+                app.focus_handle.focus(window);
+                app
+            });
+            entity.update(cx, |app, cx| {
+                app.watch_window_placement(window, cx);
+                app.watch_opened_urls(open_rx, cx);
+            });
+            let weak = entity.downgrade();
+            window.on_window_should_close(cx, move |window, cx| {
+                let Some(entity) = weak.upgrade() else {
+                    return true;
+                };
+                entity.update(cx, |app, cx| {
+                    app.store_window_placement(window);
+                    if app.allow_close {
+                        return true;
+                    }
+                    app.dismiss_error_overlays(cx);
+                    app.refresh_dirty_from_panels(cx);
+                    if !app.dirty {
+                        return true;
+                    }
+                    app.dialog = Some(DialogKind::UnsavedExit);
+                    cx.notify();
+                    false
+                })
+            });
+            entity
+        },
+    )
+    .unwrap();
 }
 
 /// 标题栏保存中指示: 圆圈拖尾转圈 (非盲文点阵).

@@ -92,7 +92,11 @@ unsafe fn build_classes() {
             );
             decl.add_method(
                 sel!(applicationShouldHandleReopen:hasVisibleWindows:),
-                should_handle_reopen as extern "C" fn(&mut Object, Sel, id, bool),
+                should_handle_reopen as extern "C" fn(&mut Object, Sel, id, bool) -> BOOL,
+            );
+            decl.add_method(
+                sel!(applicationDidBecomeActive:),
+                did_become_active as extern "C" fn(&mut Object, Sel, id),
             );
             decl.add_method(
                 sel!(applicationWillTerminate:),
@@ -1406,8 +1410,23 @@ extern "C" fn did_finish_launching(this: &mut Object, _: Sel, _: id) {
     }
 }
 
-extern "C" fn should_handle_reopen(this: &mut Object, _: Sel, _: id, has_open_windows: bool) {
-    if !has_open_windows {
+extern "C" fn did_become_active(_this: &mut Object, _: Sel, _: id) {
+    // 窗口在后台被挡住时显示链会停. 切回来不一定再收到遮挡通知,
+    // 不在这里补一帧的话, 窗口还在但画面和输入都不动.
+    MacWindow::resume_rendering();
+}
+
+extern "C" fn should_handle_reopen(
+    this: &mut Object,
+    _: Sel,
+    _: id,
+    _has_open_windows: bool,
+) -> BOOL {
+    // 这个方法必须返回 YES, AppKit 才会把已有窗口拉到前面.
+    // 以前函数没有返回值, Dock 再点一次时系统读到的是 NO, 窗口就留在后台.
+    // 最小化或隐藏时 hasVisibleWindows 也是 false, 但窗口还在, 不能当成已经关掉.
+    let had_window = MacWindow::reactivate_existing();
+    if !had_window {
         let platform = unsafe { get_mac_platform(this) };
         let mut lock = platform.0.lock();
         if let Some(mut callback) = lock.reopen.take() {
@@ -1416,6 +1435,7 @@ extern "C" fn should_handle_reopen(this: &mut Object, _: Sel, _: id, has_open_wi
             platform.0.lock().reopen.get_or_insert(callback);
         }
     }
+    YES
 }
 
 extern "C" fn will_terminate(this: &mut Object, _: Sel, _: id) {
