@@ -3275,6 +3275,10 @@ pub enum CursorStyle {
     /// A cursor indicating that the operation will result in a context menu
     /// corresponds to the CSS cursor value `context-menu`
     ContextualMenu,
+
+    /// score_sync: 隐藏系统光标, 画笔自己画指针.
+    /// corresponds to the CSS cursor value `none`
+    None,
 }
 
 /// A clipboard item that should be copied to the clipboard

@@ -149,7 +149,7 @@ img_bounds, Corners::default(), img.clone(), 0, false);
 
         // 竖直拖动条 (与宿主其它列表滚动条同款样式/交互, 仅内容溢出时显示).
         let handle = self.pool_scroll.clone();
-        let max_y = f32::from(handle.max_offset().height);
+        let max_y = f32::from(handle.max_offset().y);
         let bounds = handle.bounds();
         let track_h = f32::from(bounds.size.height).max(1.0);
         let show_v = max_y > 1.0 && track_h > 1.0;
@@ -184,7 +184,7 @@ img_bounds, Corners::default(), img.clone(), 0, false);
                             let handle = this.pool_scroll.clone();
                             let b = handle.bounds();
                             let th = f32::from(b.size.height).max(1.0);
-                            let max = f32::from(handle.max_offset().height);
+                            let max = f32::from(handle.max_offset().y);
                             if max <= 0.5 {
                                 return;
                             }
@@ -215,7 +215,7 @@ img_bounds, Corners::default(), img.clone(), 0, false);
                                     let handle = this.pool_scroll.clone();
                                     let b = handle.bounds();
                                     let th = f32::from(b.size.height).max(1.0);
-                                    let max = f32::from(handle.max_offset().height);
+                                    let max = f32::from(handle.max_offset().y);
                                     let thumb = if max > 0.5 {
                                         ((th * th) / (th + max)).clamp(24.0, th)
                                     } else {

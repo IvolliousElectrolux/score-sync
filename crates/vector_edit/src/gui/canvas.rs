@@ -1693,7 +1693,9 @@ fn paint_obj_preview(
         let mut b = PathBuilder::fill();
         if path.fill_rule == crate::document::FillRule::EvenOdd {
             b.style = gpui::PathStyle::Fill(
-                gpui::FillOptions::default().with_fill_rule(gpui::FillRule::EvenOdd),
+                gpui::FillOptions {
+                    fill_rule: gpui::FillRule::EvenOdd,
+                },
             );
         }
         append_subpaths(&mut b, view, xform, &path.subpaths);

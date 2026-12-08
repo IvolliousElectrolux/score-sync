@@ -118,6 +118,8 @@ pub(crate) fn load_cursor(style: CursorStyle) -> Option<HCURSOR> {
         CursorStyle::ResizeUpLeftDownRight => (&SIZENWSE, IDC_SIZENWSE),
         CursorStyle::ResizeUpRightDownLeft => (&SIZENESW, IDC_SIZENESW),
         CursorStyle::OperationNotAllowed => (&NO, IDC_NO),
+        // score_sync: 画笔绘制时不显示系统箭头.
+        CursorStyle::None => return None,
         _ => (&ARROW, IDC_ARROW),
     };
     Some(

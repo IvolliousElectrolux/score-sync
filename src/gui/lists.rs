@@ -571,7 +571,7 @@ impl ScoreSyncApp {
         let handle = self.scroll_handle(which).clone();
         let bounds = handle.bounds();
         if vertical {
-            let max_y = f32::from(handle.max_offset().height);
+            let max_y = f32::from(handle.max_offset().y);
             if max_y <= 0.5 {
                 return;
             }
@@ -602,7 +602,7 @@ impl ScoreSyncApp {
 
     /// 滑块在轨道内的 top 与高度. 读的是本帧 prepaint 已经写好的 ScrollHandle.
     fn settings_vthumb(handle: &ScrollHandle) -> Option<(f32, f32)> {
-        let max_y = f32::from(handle.max_offset().height);
+        let max_y = f32::from(handle.max_offset().y);
         let track_h = f32::from(handle.bounds().size.height);
         if max_y <= 1.0 || track_h <= 1.0 {
             return None;
@@ -667,7 +667,7 @@ impl ScoreSyncApp {
                         return;
                     };
                     let travel = (track_h - thumb_h).max(1.0);
-                    let max = f32::from(handle.max_offset().height);
+                    let max = f32::from(handle.max_offset().y);
                     let local = y - track_top;
                     let on_thumb = local >= thumb_top && local <= thumb_top + thumb_h;
                     let grab = if on_thumb {
@@ -722,7 +722,7 @@ impl ScoreSyncApp {
         pin_vtrack: bool,
         cx: &mut Context<Self>,
     ) -> Stateful<gpui::Div> {
-        let max_y = f32::from(handle.max_offset().height);
+        let max_y = f32::from(handle.max_offset().y);
         let max_x = f32::from(handle.max_offset().width);
         let bounds = handle.bounds();
         let track_h = f32::from(bounds.size.height).max(1.0);
@@ -775,7 +775,7 @@ impl ScoreSyncApp {
                             let handle = this.scroll_handle(which).clone();
                             let b = handle.bounds();
                             let th = f32::from(b.size.height).max(1.0);
-                            let max = f32::from(handle.max_offset().height);
+                            let max = f32::from(handle.max_offset().y);
                             if max <= 0.5 {
                                 return;
                             }
@@ -811,7 +811,7 @@ impl ScoreSyncApp {
                                     let handle = this.scroll_handle(which).clone();
                                     let b = handle.bounds();
                                     let th = f32::from(b.size.height).max(1.0);
-                                    let max = f32::from(handle.max_offset().height);
+                                    let max = f32::from(handle.max_offset().y);
                                     let thumb = if max > 0.5 {
                                         ((th * th) / (th + max)).clamp(24.0, th)
                                     } else {

@@ -304,7 +304,7 @@ impl ScoreVideoApp {
         cx: &mut Context<Self>,
     ) {
         let handle = self.pool_scroll.clone();
-        let max_y = f32::from(handle.max_offset().height);
+        let max_y = f32::from(handle.max_offset().y);
         if max_y <= 0.5 {
             return;
         }

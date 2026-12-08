@@ -851,7 +851,7 @@ impl VectorEditApp {
                     out
                 })
             })
-            .track_scroll(scroll)
+            .track_scroll(&scroll)
             .size_full()
             .into_any_element()
         };
@@ -870,7 +870,7 @@ impl VectorEditApp {
             return;
         };
         let handle = self.outline_scroll.0.borrow().base_handle.clone();
-        let max_y = f32::from(handle.max_offset().height);
+        let max_y = f32::from(handle.max_offset().y);
         if max_y <= 0.5 {
             return;
         }
@@ -888,7 +888,7 @@ impl VectorEditApp {
 
     fn outline_scrollbar(&self, cx: &mut Context<Self>) -> impl IntoElement {
         let handle = self.outline_scroll.0.borrow().base_handle.clone();
-        let max_y = f32::from(handle.max_offset().height);
+        let max_y = f32::from(handle.max_offset().y);
         let bounds = handle.bounds();
         let track_h = f32::from(bounds.size.height).max(1.0);
         if max_y <= 1.0 || track_h <= 1.0 {
@@ -916,7 +916,7 @@ impl VectorEditApp {
                     let handle = this.outline_scroll.0.borrow().base_handle.clone();
                     let b = handle.bounds();
                     let th = f32::from(b.size.height).max(1.0);
-                    let max = f32::from(handle.max_offset().height);
+                    let max = f32::from(handle.max_offset().y);
                     if max <= 0.5 {
                         return;
                     }
@@ -949,7 +949,7 @@ impl VectorEditApp {
                             let handle = this.outline_scroll.0.borrow().base_handle.clone();
                             let b = handle.bounds();
                             let th = f32::from(b.size.height).max(1.0);
-                            let max = f32::from(handle.max_offset().height);
+                            let max = f32::from(handle.max_offset().y);
                             let thumb = if max > 0.5 {
                                 ((th * th) / (th + max)).clamp(24.0, th)
                             } else {

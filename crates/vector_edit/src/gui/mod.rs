@@ -2178,7 +2178,7 @@ pub fn run_gui(initial: Option<PathBuf>) {
                 }),
                 ..Default::default()
             },
-            |_, cx| {
+            move |_, cx| {
                 let app = cx.new(|cx| {
                     let mut app = VectorEditApp::new(cx, true);
                     if let Some(p) = initial.clone() {

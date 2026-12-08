@@ -1,4 +1,3 @@
-use gpui::Negate;
 use gpui::{
     canvas, point, prelude::*, px, quad, radians, rgb, size, Bounds, ContentMask, Corners,
     CursorStyle, DispatchPhase, MouseButton, MouseDownEvent, MouseMoveEvent, MouseUpEvent,
@@ -276,7 +275,10 @@ impl PhotoEditApp {
                                 TransformationMatrix::unit()
                                     .translate(center)
                                     .rotate(radians(layer.rotate_deg.to_radians()))
-                                    .translate(center.negate()),
+                                    .translate(point(
+                                        gpui::ScaledPixels(-f32::from(center.x)),
+                                        gpui::ScaledPixels(-f32::from(center.y)),
+                                    )),
                             )
                         } else {
                             None

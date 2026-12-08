@@ -200,10 +200,12 @@ fn paint_stroke(window: &mut Window, pts: &[Point<Pixels>], width: f32, color: g
         paint_disk(window, pts[0], width, color);
         return;
     }
-    let options = StrokeOptions::default()
-        .with_line_width(width)
-        .with_line_cap(LineCap::Round)
-        .with_line_join(LineJoin::Round);
+    let options = StrokeOptions {
+        line_width: width,
+        line_cap: LineCap::Round,
+        line_join: LineJoin::Round,
+        ..StrokeOptions::default()
+    };
     let mut builder = PathBuilder::stroke(px(width)).with_style(PathStyle::Stroke(options));
     let mut started = false;
     let mut last = pts[0];
