@@ -1649,10 +1649,6 @@ fn is_virtual_key_pressed(vkey: VIRTUAL_KEY) -> bool {
     unsafe { GetKeyState(vkey.0 as i32) < 0 }
 }
 
-pub(crate) fn missed_button_up_while_captured(left_captured: bool, left_down: bool) -> bool {
-    should_force_release(left_captured, left_down)
-}
-
 /// 捕获还在, 而这一路信号已经说左键起来. 定时器传物理按键,
 /// 移动消息传综合后的 `left_down`.
 pub(crate) fn should_force_release(left_captured: bool, button_down: bool) -> bool {
@@ -1808,7 +1804,7 @@ fn get_frame_thickness(dpi: u32) -> i32 {
 
 #[cfg(test)]
 mod capture_tests {
-    use super::{missed_button_up_while_captured, resolve_left_button, should_force_release};
+    use super::{resolve_left_button, should_force_release};
 
     #[test]
     fn swallowed_release_keeps_mk_lbutton_but_physical_button_is_up() {
@@ -1816,9 +1812,9 @@ mod capture_tests {
         // 按键本身已经起来. 只信消息标志的话会继续拖.
         let left_down = resolve_left_button(true, false, false);
         assert!(!left_down);
-        assert!(missed_button_up_while_captured(true, left_down));
+        assert!(should_force_release(true, left_down));
         assert!(resolve_left_button(true, true, false));
-        assert!(!missed_button_up_while_captured(false, false));
+        assert!(!should_force_release(false, false));
     }
 
     #[test]

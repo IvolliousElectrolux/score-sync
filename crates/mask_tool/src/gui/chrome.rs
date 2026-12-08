@@ -18,7 +18,7 @@ impl MaskToolApp {
 
     fn release_toolbar_button(&mut self, id: &str) -> bool {
         let pressed = self.toolbar_press.take();
-        toolbar_release_fires(pressed.as_deref(), id)
+        toolbar_release_fires(pressed.as_ref().map(AsRef::as_ref), id)
     }
 
     pub fn toolbar_embedded(&self, cx: &mut Context<Self>) -> impl IntoElement {
