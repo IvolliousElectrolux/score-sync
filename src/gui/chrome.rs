@@ -729,6 +729,25 @@ impl ScoreSyncApp {
                         .border_b_1()
                         .border_color(ui_kit::chrome(0xcbd5e1))
                         .bg(ui_kit::chrome(0xe2e8f0))
+                        .on_mouse_move(cx.listener(|this, ev: &MouseMoveEvent, _, cx| {
+                            let x = f32::from(ev.position.x);
+                            let y = f32::from(ev.position.y);
+                            if this.forward_mask_block_drag(x, y, cx) {
+                                cx.stop_propagation();
+                            }
+                        }))
+                        .on_mouse_up(
+                            MouseButton::Left,
+                            cx.listener(|this, ev: &MouseUpEvent, _, cx| {
+                                if this.release_mask_block_drag(
+                                    f32::from(ev.position.x),
+                                    f32::from(ev.position.y),
+                                    cx,
+                                ) {
+                                    cx.stop_propagation();
+                                }
+                            }),
+                        )
                         .child(div().flex_1().min_w(px(0.)).overflow_hidden().child(tb)),
                 )
             })
@@ -815,9 +834,24 @@ impl ScoreSyncApp {
                     .cursor_pointer()
                     .w_full()
                     .child(row.label.clone())
+                    .on_mouse_move(cx.listener(|this, ev: &MouseMoveEvent, _, cx| {
+                        let x = f32::from(ev.position.x);
+                        let y = f32::from(ev.position.y);
+                        if this.forward_mask_block_drag(x, y, cx) {
+                            cx.stop_propagation();
+                        }
+                    }))
                     .on_mouse_up(
                         MouseButton::Left,
-                        cx.listener(move |this, _, _, cx| {
+                        cx.listener(move |this, ev: &MouseUpEvent, _, cx| {
+                            if this.release_mask_block_drag(
+                                f32::from(ev.position.x),
+                                f32::from(ev.position.y),
+                                cx,
+                            ) {
+                                cx.stop_propagation();
+                                return;
+                            }
                             this.mask_active_block_id = Some(rid.clone());
                             this.mask_tool
                                 .update(cx, |m, cx| m.select_block(Some(rid.clone()), cx));

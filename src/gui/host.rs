@@ -73,8 +73,8 @@ impl ScoreSyncApp {
         self.finish_host_drag_at(x, y, cx);
     }
 
-    /// 分块拖动时, 指针在菜单栏或窗口外也要跟手, 左键起来就结束.
-    /// 画布矩形内且仍按着左键时不转发, 避免和画布自己的移动各算一次.
+    /// 分块拖动时, 指针在菜单栏或窗口外也要跟手.
+    /// 画布矩形内不转发移动, 避免和画布自己的移动各算一次. 结束只认松开.
     pub(super) fn forward_block_drag(
         &mut self,
         x: f32,
@@ -87,10 +87,22 @@ impl ScoreSyncApp {
             return;
         }
         self.mask_tool.update(cx, |m, cx| {
-            if !m.tracks_pointer_outside_view() && !m.needs_root_move_forward() {
+            if is_up {
+                if m.tracks_pointer_outside_view() || m.needs_root_move_forward() {
+                    m.root_mouse_up(x, y, cx);
+                }
                 return;
             }
-            if is_up || !left_down {
+            if m.tracks_pointer_outside_view() {
+                if !m.pointer_in_view(x, y) {
+                    let _ = m.follow_block_drag(x, y, cx);
+                }
+                return;
+            }
+            if !m.needs_root_move_forward() {
+                return;
+            }
+            if !left_down {
                 m.root_mouse_up(x, y, cx);
                 return;
             }
@@ -101,8 +113,39 @@ impl ScoreSyncApp {
         });
     }
 
+    /// 指针正停在列表, 页签或侧栏上. 这些层挡住根节点, 滚动条靠这里继续跟.
+    /// 分块边用同一条路.
+    pub(super) fn forward_mask_block_drag(
+        &mut self,
+        x: f32,
+        y: f32,
+        cx: &mut Context<Self>,
+    ) -> bool {
+        if !matches!(self.side_tool, SideTool::Mask | SideTool::Project) {
+            return false;
+        }
+        self.mask_tool
+            .update(cx, |m, cx| m.follow_block_drag(x, y, cx))
+    }
+
+    pub(super) fn release_mask_block_drag(
+        &mut self,
+        x: f32,
+        y: f32,
+        cx: &mut Context<Self>,
+    ) -> bool {
+        if !matches!(self.side_tool, SideTool::Mask | SideTool::Project) {
+            return false;
+        }
+        self.mask_tool
+            .update(cx, |m, cx| m.release_block_drag(x, y, cx))
+    }
+
     /// 滚动条/分隔条拖拽时, 鼠标滑到列表或标签上仍继续, 不让那边的 take() 吃掉 drag.
     pub(super) fn forward_capture_drags(&mut self, x: f32, y: f32, cx: &mut Context<Self>) -> bool {
+        if self.forward_mask_block_drag(x, y, cx) {
+            return true;
+        }
         match self.drag {
             Some(DragKind::Scrollbar { .. })
             | Some(DragKind::TabHScroll { .. })

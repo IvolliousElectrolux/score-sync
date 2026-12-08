@@ -842,6 +842,18 @@ impl ScoreSyncApp {
                         cx.stop_propagation();
                     }))
                     .on_mouse_up(
+                        MouseButton::Left,
+                        cx.listener(|this, ev: &MouseUpEvent, _, cx| {
+                            if this.release_mask_block_drag(
+                                f32::from(ev.position.x),
+                                f32::from(ev.position.y),
+                                cx,
+                            ) {
+                                cx.stop_propagation();
+                            }
+                        }),
+                    )
+                    .on_mouse_up(
                         MouseButton::Right,
                         cx.listener(move |this, ev: &MouseUpEvent, _, cx| {
                             this.clear_tab_hover(cx);
@@ -916,7 +928,15 @@ impl ScoreSyncApp {
             }))
             .on_mouse_up(
                 MouseButton::Left,
-                cx.listener(|this, _, _, cx| {
+                cx.listener(|this, ev: &MouseUpEvent, _, cx| {
+                    if this.release_mask_block_drag(
+                        f32::from(ev.position.x),
+                        f32::from(ev.position.y),
+                        cx,
+                    ) {
+                        cx.stop_propagation();
+                        return;
+                    }
                     if !matches!(this.drag, Some(DragKind::TabReorder { .. })) {
                         return;
                     }

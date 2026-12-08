@@ -378,10 +378,32 @@ impl MaskToolApp {
         ) || (self.preview_only && matches!(self.drag, Some(DragKind::PagePan { .. })))
     }
 
+    /// 分块边/辅助线离开画布后仍跟手. 和滚动条一样, 只看坐标, 不看 `dragging()`.
+    /// 松开只由 mouse up 结束.
+    pub fn follow_block_drag(&mut self, x: f32, y: f32, cx: &mut Context<Self>) -> bool {
+        if !self.tracks_pointer_outside_view() {
+            return false;
+        }
+        self.apply_mouse_move_at(point(px(x), px(y)), cx);
+        true
+    }
+
+    /// 指针落在菜单栏, 页签或侧栏上松开. 这些层挡住了画布, 要在这里结束.
+    pub fn release_block_drag(&mut self, x: f32, y: f32, cx: &mut Context<Self>) -> bool {
+        if !self.tracks_pointer_outside_view() {
+            return false;
+        }
+        self.toolbar_press = None;
+        self.apply_mouse_up_at(point(px(x), px(y)), cx);
+        true
+    }
+
     /// 宿主在窗口外转发鼠标移动 (元素级 on_mouse_move 在窗口外不触发).
-    /// `left_down` 为 false 时结束拖动: 松开发生在菜单栏或窗口外, 回来的移动
-    /// 不能再接着拖.
+    /// 分块拖动不在这里结束. 滑条仍用 `left_down == false` 收尾.
     pub fn root_mouse_move(&mut self, x: f32, y: f32, left_down: bool, cx: &mut Context<Self>) {
+        if self.follow_block_drag(x, y, cx) {
+            return;
+        }
         self.drop_stale_drag(point(px(x), px(y)), cx);
         if self.drag.is_none() {
             return;
@@ -1336,10 +1358,9 @@ impl MaskToolApp {
                         if drag_alive {
                             window.request_animation_frame();
                         }
-                        // 分块上下界拖出画布后, 元素级 on_mouse_move / on_mouse_up
-                        // 不再投递 (菜单栏, 页签, 标题栏都不算悬停在画布上).
-                        // 捕获阶段不看命中, 离开画布仍跟手; 左键已松开则结束拖动,
-                        // 避免回到画布后还以为按钮按着.
+                        // 分块上下界拖出画布后, 元素级 on_mouse_move 不再投递.
+                        // 捕获阶段不看命中, 离开画布仍跟手. 结束只认 mouse up,
+                        // 和滚动条一样, 不用 dragging() 猜松开.
                         if track_outside {
                             let move_entity = track_entity.clone();
                             window.on_mouse_event(move |ev: &MouseMoveEvent, phase, _, cx| {
@@ -1347,20 +1368,12 @@ impl MaskToolApp {
                                     return;
                                 }
                                 move_entity.update(cx, |this, cx| {
-                                    if !this.tracks_pointer_outside_view() {
-                                        return;
-                                    }
-                                    if live_pointer_ends_drag(LivePointer::Move {
-                                        left_down: ev.dragging(),
-                                    }) {
-                                        this.apply_mouse_up_at(ev.position, cx);
-                                        return;
-                                    }
                                     let x = f32::from(ev.position.x);
                                     let y = f32::from(ev.position.y);
-                                    if !this.pointer_in_view(x, y) {
-                                        this.apply_mouse_move_at(ev.position, cx);
+                                    if this.pointer_in_view(x, y) {
+                                        return;
                                     }
+                                    let _ = this.follow_block_drag(x, y, cx);
                                 });
                             });
                             let up_entity = track_entity.clone();

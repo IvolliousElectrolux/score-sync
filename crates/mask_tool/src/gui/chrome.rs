@@ -27,6 +27,27 @@ impl MaskToolApp {
             .flex_row()
             .h_full()
             .w_full()
+            .on_mouse_move(cx.listener(|this, ev: &MouseMoveEvent, _, cx| {
+                if this.follow_block_drag(
+                    f32::from(ev.position.x),
+                    f32::from(ev.position.y),
+                    cx,
+                ) {
+                    cx.stop_propagation();
+                }
+            }))
+            .on_mouse_up(
+                MouseButton::Left,
+                cx.listener(|this, ev: &MouseUpEvent, _, cx| {
+                    if this.release_block_drag(
+                        f32::from(ev.position.x),
+                        f32::from(ev.position.y),
+                        cx,
+                    ) {
+                        cx.stop_propagation();
+                    }
+                }),
+            )
             .child(self.menu_item(
                 "export",
                 ui_kit::menu_label(ui_kit::t("mask.export"), "mask.export"),
@@ -171,9 +192,26 @@ impl MaskToolApp {
                     this.press_toolbar_button(down_id.clone());
                 }),
             )
+            .on_mouse_move(cx.listener(|this, ev: &MouseMoveEvent, _, cx| {
+                if this.follow_block_drag(
+                    f32::from(ev.position.x),
+                    f32::from(ev.position.y),
+                    cx,
+                ) {
+                    cx.stop_propagation();
+                }
+            }))
             .on_mouse_up(
                 MouseButton::Left,
-                cx.listener(move |this, _, window, cx| {
+                cx.listener(move |this, ev, window, cx| {
+                    if this.release_block_drag(
+                        f32::from(ev.position.x),
+                        f32::from(ev.position.y),
+                        cx,
+                    ) {
+                        cx.stop_propagation();
+                        return;
+                    }
                     if this.release_toolbar_button(up_id.as_ref()) {
                         on_click(this, window, cx);
                     }
@@ -227,9 +265,26 @@ impl MaskToolApp {
                     this.press_toolbar_button(down_id.clone());
                 }),
             )
+            .on_mouse_move(cx.listener(|this, ev: &MouseMoveEvent, _, cx| {
+                if this.follow_block_drag(
+                    f32::from(ev.position.x),
+                    f32::from(ev.position.y),
+                    cx,
+                ) {
+                    cx.stop_propagation();
+                }
+            }))
             .on_mouse_up(
                 MouseButton::Left,
-                cx.listener(move |this, _, window, cx| {
+                cx.listener(move |this, ev, window, cx| {
+                    if this.release_block_drag(
+                        f32::from(ev.position.x),
+                        f32::from(ev.position.y),
+                        cx,
+                    ) {
+                        cx.stop_propagation();
+                        return;
+                    }
                     if this.release_toolbar_button(up_id.as_ref()) {
                         on_click(this, window, cx);
                     }
@@ -292,9 +347,26 @@ impl MaskToolApp {
                     this.press_toolbar_button(down_id.clone());
                 }),
             )
+            .on_mouse_move(cx.listener(|this, ev: &MouseMoveEvent, _, cx| {
+                if this.follow_block_drag(
+                    f32::from(ev.position.x),
+                    f32::from(ev.position.y),
+                    cx,
+                ) {
+                    cx.stop_propagation();
+                }
+            }))
             .on_mouse_up(
                 MouseButton::Left,
-                cx.listener(move |this, _, window, cx| {
+                cx.listener(move |this, ev, window, cx| {
+                    if this.release_block_drag(
+                        f32::from(ev.position.x),
+                        f32::from(ev.position.y),
+                        cx,
+                    ) {
+                        cx.stop_propagation();
+                        return;
+                    }
                     if this.release_toolbar_button(up_id.as_ref()) {
                         on_click(this, window, cx);
                     }
@@ -348,9 +420,26 @@ impl MaskToolApp {
                     this.press_toolbar_button(down_id.clone());
                 }),
             )
+            .on_mouse_move(cx.listener(|this, ev: &MouseMoveEvent, _, cx| {
+                if this.follow_block_drag(
+                    f32::from(ev.position.x),
+                    f32::from(ev.position.y),
+                    cx,
+                ) {
+                    cx.stop_propagation();
+                }
+            }))
             .on_mouse_up(
                 MouseButton::Left,
-                cx.listener(move |this, _, window, cx| {
+                cx.listener(move |this, ev, window, cx| {
+                    if this.release_block_drag(
+                        f32::from(ev.position.x),
+                        f32::from(ev.position.y),
+                        cx,
+                    ) {
+                        cx.stop_propagation();
+                        return;
+                    }
                     if this.release_toolbar_button(up_id.as_ref()) {
                         on_click(this, window, cx);
                     }
@@ -837,7 +926,28 @@ impl MaskToolApp {
             .flex()
             .flex_col()
             // padding 放内层, 避免绝对定位悬浮窗与侧栏 bounds 坐标系差出 padding 偏移
-            .bg(ui_kit::chrome(0xf1f5f9));
+            .bg(ui_kit::chrome(0xf1f5f9))
+            .on_mouse_move(cx.listener(|this, ev: &MouseMoveEvent, _, cx| {
+                if this.follow_block_drag(
+                    f32::from(ev.position.x),
+                    f32::from(ev.position.y),
+                    cx,
+                ) {
+                    cx.stop_propagation();
+                }
+            }))
+            .on_mouse_up(
+                MouseButton::Left,
+                cx.listener(|this, ev: &MouseUpEvent, _, cx| {
+                    if this.release_block_drag(
+                        f32::from(ev.position.x),
+                        f32::from(ev.position.y),
+                        cx,
+                    ) {
+                        cx.stop_propagation();
+                    }
+                }),
+            );
         if embedded {
             panel = panel.w_full();
         } else {
