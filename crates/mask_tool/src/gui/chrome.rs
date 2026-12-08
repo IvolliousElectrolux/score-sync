@@ -2,7 +2,25 @@
 
 use super::*;
 
+/// 按下和松开是同一个按钮才算点击. 拖动从画布开始时 `pressed` 为空.
+pub(crate) fn toolbar_release_fires(pressed: Option<&str>, released: &str) -> bool {
+    pressed == Some(released)
+}
+
 impl MaskToolApp {
+    pub fn clear_toolbar_press(&mut self) {
+        self.toolbar_press = None;
+    }
+
+    fn press_toolbar_button(&mut self, id: SharedString) {
+        self.toolbar_press = Some(id);
+    }
+
+    fn release_toolbar_button(&mut self, id: &str) -> bool {
+        let pressed = self.toolbar_press.take();
+        toolbar_release_fires(pressed.as_deref(), id)
+    }
+
     pub fn toolbar_embedded(&self, cx: &mut Context<Self>) -> impl IntoElement {
         div()
             .flex()
@@ -116,13 +134,16 @@ impl MaskToolApp {
         on_click: impl Fn(&mut Self, &mut Window, &mut Context<Self>) + 'static,
         cx: &mut Context<Self>,
     ) -> impl IntoElement {
+        let id: SharedString = id.into();
+        let down_id = id.clone();
+        let up_id = id.clone();
         let fg = if active {
             ui_kit::chrome(0x0f172a)
         } else {
             ui_kit::chrome(0x334155)
         };
         div()
-            .id(id.into())
+            .id(id)
             .flex_shrink_0()
             .h_full()
             .px_2()
@@ -144,9 +165,19 @@ impl MaskToolApp {
                 }
             })
             .child(label.into())
+            .on_mouse_down(
+                MouseButton::Left,
+                cx.listener(move |this, _, _, _| {
+                    this.press_toolbar_button(down_id.clone());
+                }),
+            )
             .on_mouse_up(
                 MouseButton::Left,
-                cx.listener(move |this, _, window, cx| on_click(this, window, cx)),
+                cx.listener(move |this, _, window, cx| {
+                    if this.release_toolbar_button(up_id.as_ref()) {
+                        on_click(this, window, cx);
+                    }
+                }),
             )
     }
 
@@ -159,13 +190,16 @@ impl MaskToolApp {
         on_right: impl Fn(&mut Self, &MouseDownEvent, &mut Window, &mut Context<Self>) + 'static,
         cx: &mut Context<Self>,
     ) -> impl IntoElement {
+        let id: SharedString = id.into();
+        let down_id = id.clone();
+        let up_id = id.clone();
         let fg = if active {
             ui_kit::chrome(0x0f172a)
         } else {
             ui_kit::chrome(0x334155)
         };
         div()
-            .id(id.into())
+            .id(id)
             .flex_shrink_0()
             .h_full()
             .px_2()
@@ -187,9 +221,19 @@ impl MaskToolApp {
                 }
             })
             .child(label.into())
+            .on_mouse_down(
+                MouseButton::Left,
+                cx.listener(move |this, _, _, _| {
+                    this.press_toolbar_button(down_id.clone());
+                }),
+            )
             .on_mouse_up(
                 MouseButton::Left,
-                cx.listener(move |this, _, window, cx| on_click(this, window, cx)),
+                cx.listener(move |this, _, window, cx| {
+                    if this.release_toolbar_button(up_id.as_ref()) {
+                        on_click(this, window, cx);
+                    }
+                }),
             )
             .on_mouse_down(
                 MouseButton::Right,
@@ -209,6 +253,9 @@ impl MaskToolApp {
         on_click: impl Fn(&mut Self, &mut Window, &mut Context<Self>) + 'static,
         cx: &mut Context<Self>,
     ) -> impl IntoElement {
+        let id: SharedString = id.into();
+        let down_id = id.clone();
+        let up_id = id.clone();
         let bg = if active {
             ui_kit::chrome(0x2563eb)
         } else {
@@ -225,7 +272,7 @@ impl MaskToolApp {
             ui_kit::chrome(0xcbd5e1)
         };
         let mut el = div()
-            .id(id.into())
+            .id(id)
             .px_3()
             .py_1()
             .rounded_md()
@@ -238,10 +285,21 @@ impl MaskToolApp {
         if grow {
             el = el.flex_1().flex().justify_center().min_w(px(0.));
         }
-        el.child(label.into()).on_mouse_up(
-            MouseButton::Left,
-            cx.listener(move |this, _, window, cx| on_click(this, window, cx)),
-        )
+        el.child(label.into())
+            .on_mouse_down(
+                MouseButton::Left,
+                cx.listener(move |this, _, _, _| {
+                    this.press_toolbar_button(down_id.clone());
+                }),
+            )
+            .on_mouse_up(
+                MouseButton::Left,
+                cx.listener(move |this, _, window, cx| {
+                    if this.release_toolbar_button(up_id.as_ref()) {
+                        on_click(this, window, cx);
+                    }
+                }),
+            )
     }
 
     #[allow(dead_code)]
@@ -254,6 +312,9 @@ impl MaskToolApp {
         on_right: impl Fn(&mut Self, &MouseDownEvent, &mut Window, &mut Context<Self>) + 'static,
         cx: &mut Context<Self>,
     ) -> impl IntoElement {
+        let id: SharedString = id.into();
+        let down_id = id.clone();
+        let up_id = id.clone();
         let bg = if active {
             ui_kit::chrome(0x2563eb)
         } else {
@@ -270,7 +331,7 @@ impl MaskToolApp {
             ui_kit::chrome(0xcbd5e1)
         };
         div()
-            .id(id.into())
+            .id(id)
             .px_3()
             .py_1()
             .rounded_md()
@@ -281,9 +342,19 @@ impl MaskToolApp {
             .cursor_pointer()
             .hover(move |s| s.bg(hover))
             .child(label.into())
+            .on_mouse_down(
+                MouseButton::Left,
+                cx.listener(move |this, _, _, _| {
+                    this.press_toolbar_button(down_id.clone());
+                }),
+            )
             .on_mouse_up(
                 MouseButton::Left,
-                cx.listener(move |this, _, window, cx| on_click(this, window, cx)),
+                cx.listener(move |this, _, window, cx| {
+                    if this.release_toolbar_button(up_id.as_ref()) {
+                        on_click(this, window, cx);
+                    }
+                }),
             )
             .on_mouse_down(
                 MouseButton::Right,
@@ -1139,5 +1210,21 @@ impl MaskToolApp {
             .when(self.color_picker_open, |d| {
                 d.child(self.color_picker_floating(cx))
             })
+    }
+}
+
+#[cfg(test)]
+mod toolbar_click_tests {
+    use super::toolbar_release_fires;
+
+    #[test]
+    fn release_on_the_same_button_clicks() {
+        assert!(toolbar_release_fires(Some("fit"), "fit"));
+    }
+
+    #[test]
+    fn release_after_a_canvas_press_does_not_click() {
+        assert!(!toolbar_release_fires(None, "fit"));
+        assert!(!toolbar_release_fires(Some("export"), "fit"));
     }
 }

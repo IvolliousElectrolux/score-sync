@@ -2,6 +2,7 @@
 
 use std::{
     cell::RefCell,
+    collections::VecDeque,
     num::NonZeroIsize,
     path::PathBuf,
     rc::{Rc, Weak},
@@ -53,6 +54,9 @@ pub struct WindowsWindowState {
     /// `ReleaseCapture` inside our own mouse-up also posts `WM_CAPTURECHANGED`.
     /// Ignore that one so we do not synthesize a second mouse up.
     pub ignore_capture_loss: bool,
+    /// 鼠标回调正被占用时进来的输入. 外层回调归还后立刻重放, 避免嵌套
+    /// 窗口消息把松开丢掉.
+    pub pending_input: VecDeque<PlatformInput>,
 
     pub renderer: DirectXRenderer,
 
@@ -122,6 +126,7 @@ impl WindowsWindowState {
         let hovered = false;
         let left_captured = false;
         let ignore_capture_loss = false;
+        let pending_input = VecDeque::new();
         let click_state = ClickState::new();
         let nc_button_pressed = None;
         let fullscreen = None;
@@ -145,6 +150,7 @@ impl WindowsWindowState {
             hovered,
             left_captured,
             ignore_capture_loss,
+            pending_input,
             renderer,
             click_state,
             current_cursor,

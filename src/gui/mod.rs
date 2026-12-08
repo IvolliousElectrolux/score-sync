@@ -785,6 +785,16 @@ impl Render for ScoreSyncApp {
             .relative()
             // 捕获阶段, 且在子面板之前. 松手发生在菜单栏, 页签, 侧栏时,
             // 那些面板的冒泡处理拦不住这次结束.
+            // 按下先清掉工具栏的「待点击」, 按钮自己的按下再记上. 从画布拖过来松手不会点到按钮.
+            .capture_any_mouse_down(cx.listener(|this, ev: &MouseDownEvent, _, cx| {
+                if ev.button != MouseButton::Left {
+                    return;
+                }
+                if !matches!(this.side_tool, SideTool::Mask | SideTool::Project) {
+                    return;
+                }
+                this.mask_tool.update(cx, |m, _| m.clear_toolbar_press());
+            }))
             .capture_any_mouse_up(cx.listener(|this, ev: &MouseUpEvent, _, cx| {
                 if ev.button != MouseButton::Left {
                     return;

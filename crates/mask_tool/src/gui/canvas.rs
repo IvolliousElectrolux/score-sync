@@ -32,6 +32,11 @@ pub(crate) enum LivePointer {
     Up,
 }
 
+/// 拖动还记着, 物理左键已经起来. 这时不能再跟手.
+pub(crate) fn drag_is_stale(drag_active: bool, button_down: bool) -> bool {
+    drag_active && !button_down
+}
+
 pub(crate) fn live_pointer_ends_drag(ev: LivePointer) -> bool {
     match ev {
         LivePointer::Move { left_down } => !left_down,
@@ -130,6 +135,7 @@ impl MaskToolApp {
         if !self.has_canvas_preview() {
             return;
         }
+        self.drop_stale_drag(ev.position, cx);
         // 上一次拖动的松开若丢在别的面板上, 这里可能还留着 drag.
         // 新的按下说明那次已经松开, 先结束, 再按这次点击处理.
         if ev.button == MouseButton::Left && self.drag.is_some() {
@@ -163,6 +169,7 @@ impl MaskToolApp {
                 return;
             }
             self.drag = Some(DragKind::PagePan { last: ev.position });
+            trace_mouse_app("drag -> PagePan");
             return;
         }
         if ev.button != MouseButton::Left {
@@ -348,6 +355,9 @@ impl MaskToolApp {
                 }
             }
         }
+        if let Some(kind) = self.drag.as_ref() {
+            trace_mouse_app(&format!("drag -> {}", drag_kind_name(kind)));
+        }
         cx.notify();
     }
 
@@ -372,6 +382,7 @@ impl MaskToolApp {
     /// `left_down` 为 false 时结束拖动: 松开发生在菜单栏或窗口外, 回来的移动
     /// 不能再接着拖.
     pub fn root_mouse_move(&mut self, x: f32, y: f32, left_down: bool, cx: &mut Context<Self>) {
+        self.drop_stale_drag(point(px(x), px(y)), cx);
         if self.drag.is_none() {
             return;
         }
@@ -401,6 +412,7 @@ impl MaskToolApp {
             self.last_shift = shift;
             cx.notify();
         }
+        self.drop_stale_drag(ev.position, cx);
         // 松开发生在菜单栏或标题栏时, 画布可能根本收不到 mouseup.
         // 回到画布后的移动若左键已经起来, 就把这次拖动结束掉.
         if self.drag.is_some()
@@ -840,11 +852,25 @@ impl MaskToolApp {
         self.apply_mouse_up_at(ev.position, cx);
     }
 
+    /// 物理左键已经起来, 但拖动状态还在. 用当前指针位置结束.
+    /// 渲染途中调用也安全: 这一帧会按松开后的状态画.
+    fn drop_stale_drag(&mut self, position: Point<Pixels>, cx: &mut Context<Self>) -> bool {
+        if !drag_is_stale(self.drag.is_some(), gpui::left_button_physically_down()) {
+            return false;
+        }
+        trace_mouse_app("stale drag: physical button is up");
+        self.apply_mouse_up_at(position, cx);
+        true
+    }
+
     pub(super) fn apply_mouse_up_at(&mut self, _position: Point<Pixels>, cx: &mut Context<Self>) {
         // 分块拖动的 freeze 不能在这里清: 松手后 `drag` 已空, 若同时丢掉
         // freeze, 下一帧会立刻改画过期的整图 (拖之前的合成结果), 等宿主
         // 后台合成完再闪到拖后状态. freeze 留到 `update_base_image`.
         let finished = self.drag.take();
+        if let Some(kind) = finished.as_ref() {
+            trace_mouse_app(&format!("drag -> none ({})", drag_kind_name(kind)));
+        }
         match finished {
             Some(DragKind::PolyStroke {
                 freehand, snapped, ..
@@ -1126,6 +1152,7 @@ impl MaskToolApp {
         cx.stop_propagation();
     }
     pub fn image_view(&mut self, cx: &mut Context<Self>) -> impl IntoElement {
+        let ended_stale = self.drop_stale_drag(point(px(0.0), px(0.0)), cx);
         self.sync_view_lod(cx);
         let render = self.render_image.clone();
         let paint_items = self.overlay_paint_items();
@@ -1175,6 +1202,9 @@ impl MaskToolApp {
         let guide_hover = self.guide_hover;
         let freeze = self.block_drag_freeze;
         let track_outside = self.tracks_pointer_outside_view();
+        // 拖动中即使没有新的鼠标消息也要再画一帧, 才能发现物理按键已经起来.
+        // 刚在这一帧清掉的拖动再请求一次, 把渲染途中吞掉的刷新补上.
+        let drag_alive = self.drag.is_some() || ended_stale;
         let track_entity = cx.entity().clone();
         let tile_preview = self.wants_block_tile_preview();
         let block_tiles = if tile_preview {
@@ -1303,6 +1333,9 @@ impl MaskToolApp {
                         }
                     },
                     move |bounds, _, window, _cx| {
+                        if drag_alive {
+                            window.request_animation_frame();
+                        }
                         // 分块上下界拖出画布后, 元素级 on_mouse_move / on_mouse_up
                         // 不再投递 (菜单栏, 页签, 标题栏都不算悬停在画布上).
                         // 捕获阶段不看命中, 离开画布仍跟手; 左键已松开则结束拖动,
@@ -2136,9 +2169,56 @@ fn paint_live_block_tiles(
     });
 }
 
+fn drag_kind_name(kind: &DragKind) -> &'static str {
+    match kind {
+        DragKind::Draw { .. } => "Draw",
+        DragKind::PolyStroke { .. } => "PolyStroke",
+        DragKind::Brush { .. } => "Brush",
+        DragKind::PagePan { .. } => "PagePan",
+        DragKind::MoveMasks { .. } => "MoveMasks",
+        DragKind::Marquee { .. } => "Marquee",
+        DragKind::BrushSize => "BrushSize",
+        DragKind::PaletteOpacity => "PaletteOpacity",
+        DragKind::PaletteSb => "PaletteSb",
+        DragKind::PaletteHue => "PaletteHue",
+        DragKind::Erase { .. } => "Erase",
+        DragKind::BlockMove { .. } => "BlockMove",
+        DragKind::BlockResizeTop { .. } => "BlockResizeTop",
+        DragKind::BlockResizeBottom { .. } => "BlockResizeBottom",
+        DragKind::BlockResizeLeft { .. } => "BlockResizeLeft",
+        DragKind::BlockResizeRight { .. } => "BlockResizeRight",
+        DragKind::GuideMove { .. } => "GuideMove",
+    }
+}
+
+fn trace_mouse_app(event: &str) {
+    use std::io::Write;
+    use std::sync::OnceLock;
+    static ON: OnceLock<bool> = OnceLock::new();
+    let enabled = *ON.get_or_init(|| {
+        std::env::var_os("SCORE_SYNC_TRACE_MOUSE").is_some_and(|value| value == "1")
+    });
+    if !enabled {
+        return;
+    }
+    let millis = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map(|elapsed| elapsed.as_millis())
+        .unwrap_or(0);
+    let path = std::env::temp_dir().join("score_sync_mouse.log");
+    let line = format!("{millis} mask {event}\n");
+    if let Ok(mut file) = std::fs::OpenOptions::new()
+        .create(true)
+        .append(true)
+        .open(path)
+    {
+        let _ = file.write_all(line.as_bytes());
+    }
+}
+
 #[cfg(test)]
 mod pointer_drag_tests {
-    use super::{replay_edge_drag, LivePointer};
+    use super::{drag_is_stale, replay_edge_drag, LivePointer};
 
     #[test]
     fn release_outside_then_return_is_not_still_dragging() {
@@ -2170,5 +2250,12 @@ mod pointer_drag_tests {
             LivePointer::Move { left_down: true },
         ]);
         assert!(still);
+    }
+
+    #[test]
+    fn a_drag_is_stale_once_the_physical_button_is_up() {
+        assert!(drag_is_stale(true, false));
+        assert!(!drag_is_stale(true, true));
+        assert!(!drag_is_stale(false, false));
     }
 }

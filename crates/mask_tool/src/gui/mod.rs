@@ -187,6 +187,8 @@ pub struct MaskToolApp {
     /// 透明度拖动时是否已为「改选中项」压过撤销栈.
     opacity_undid: bool,
     drag: Option<DragKind>,
+    /// 工具栏按钮按下时的 id. 松开落在同一按钮上才触发, 拖出画布后松手不会误点.
+    toolbar_press: Option<SharedString>,
     status: SharedString,
     hint: SharedString,
     /// 嵌入宿主时侧栏宽度 (0 = 用默认 280)
@@ -364,6 +366,7 @@ impl MaskToolApp {
             brush_cursor: None,
             opacity_undid: false,
             drag: None,
+            toolbar_press: None,
             status: "就绪".into(),
             hint: format!(
                 "框选/套索与画笔各有独立颜色与透明度 (点色块打开选色盘).\n橡皮单击擦顶层, 拖动擦光. {}Z/Y 撤重.",
@@ -691,6 +694,11 @@ impl Render for MaskToolApp {
                 }),
             )
             .relative()
+            .capture_any_mouse_down(cx.listener(|this, ev: &MouseDownEvent, _, _| {
+                if ev.button == MouseButton::Left {
+                    this.clear_toolbar_press();
+                }
+            }))
             .capture_any_mouse_up(cx.listener(|this, ev: &MouseUpEvent, _, cx| {
                 if ev.button == MouseButton::Left && this.drag.is_some() {
                     this.apply_mouse_up_at(ev.position, cx);

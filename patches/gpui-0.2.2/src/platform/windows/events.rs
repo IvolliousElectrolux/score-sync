@@ -1,5 +1,5 @@
 use std::rc::Rc;
-use std::sync::atomic::{AtomicBool, AtomicIsize, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 
 use ::util::ResultExt;
 use anyhow::Context as _;
@@ -29,6 +29,9 @@ pub(crate) const WM_GPUI_KEYBOARD_LAYOUT_CHANGED: u32 = WM_USER + 6;
 pub(crate) const WM_GPUI_GPU_DEVICE_LOST: u32 = WM_USER + 7;
 
 const SIZE_MOVE_LOOP_TIMER_ID: usize = 1;
+/// 左键 `SetCapture` 期间每 16ms 看一次物理按键. 菜单栏, 标题栏或窗口外
+/// 把 `WM_LBUTTONUP` 吃掉时, 不靠下一条鼠标消息也能结束拖动.
+const LEFT_WATCH_TIMER_ID: usize = 2;
 const AUTO_HIDE_TASKBAR_THICKNESS_PX: i32 = 1;
 
 impl WindowsWindowInner {
@@ -39,13 +42,6 @@ impl WindowsWindowInner {
         wparam: WPARAM,
         lparam: LPARAM,
     ) -> LRESULT {
-        // 真正的 WM_LBUTTONUP / WM_NCLBUTTONUP 自己会结束捕获.
-        // 其余消息若钩子已经看到物理松开, 先补一次松开, 再处理这颗消息.
-        let forced_up = if msg == WM_LBUTTONUP || msg == WM_NCLBUTTONUP {
-            false
-        } else {
-            self.maybe_apply_hooked_release(handle)
-        };
         let handled = match msg {
             WM_ACTIVATE => self.handle_activate_msg(wparam),
             WM_CREATE => self.handle_create_msg(handle),
@@ -62,13 +58,15 @@ impl WindowsWindowInner {
             WM_PAINT => self.handle_paint_msg(handle),
             WM_CLOSE => self.handle_close_msg(),
             WM_DESTROY => {
-                uninstall_left_release_hook();
+                unsafe {
+                    KillTimer(Some(handle), LEFT_WATCH_TIMER_ID).log_err();
+                }
                 self.handle_destroy_msg(handle)
             }
-            WM_MOUSEMOVE => self.handle_mouse_move_msg(handle, lparam, wparam, forced_up),
+            WM_MOUSEMOVE => self.handle_mouse_move_msg(handle, lparam, wparam),
             WM_CAPTURECHANGED => self.handle_capture_changed(handle),
             WM_MOUSELEAVE | WM_NCMOUSELEAVE => self.handle_mouse_leave_msg(),
-            WM_NCMOUSEMOVE => self.handle_nc_mouse_move_msg(handle, lparam, forced_up),
+            WM_NCMOUSEMOVE => self.handle_nc_mouse_move_msg(handle, lparam),
             // Treat double click as a second single click, since we track the double clicks ourselves.
             // If you don't interact with any elements, this will fall through to the windows default
             // behavior of toggling whether the window is maximized.
@@ -256,6 +254,9 @@ impl WindowsWindowInner {
                 runnable.run();
             }
             self.handle_paint_msg(handle)
+        } else if wparam.0 == LEFT_WATCH_TIMER_ID {
+            self.poll_left_button(handle);
+            Some(0)
         } else {
             None
         }
@@ -297,18 +298,17 @@ impl WindowsWindowInner {
         handle: HWND,
         lparam: LPARAM,
         wparam: WPARAM,
-        force_left_up: bool,
     ) -> Option<isize> {
         self.start_tracking_mouse(handle, TME_LEAVE);
 
         let flags = MODIFIERKEYS_FLAGS(wparam.loword() as u32);
         // 拖到别的面板或窗口外再松开时, WM_LBUTTONUP 可能根本不到.
-        // 这颗移动的 wParam 仍可能带着 MK_LBUTTON, GetAsyncKeyState 也可能
-        // 还说按着. 低级钩子看到的物理松开优先.
+        // 这颗移动的 wParam 仍可能带着 MK_LBUTTON. 物理按键和已经确认的
+        // 松开优先于消息标志.
         let left_down = resolve_left_button(
             flags.contains(MK_LBUTTON),
-            physical_left_button_down(),
-            force_left_up || left_release_latched(),
+            query_left_button_down(),
+            left_release_latched(),
         );
         let pressed_button = if left_down {
             Some(MouseButton::Left)
@@ -323,18 +323,12 @@ impl WindowsWindowInner {
         } else {
             None
         };
-        let missed_up =
-            missed_button_up_while_captured(self.state.borrow().left_captured, left_down);
-        if missed_up {
-            self.end_left_capture();
+        if should_force_release(self.state.borrow().left_captured, left_down) {
+            trace_mouse("move: button up while captured");
+            self.end_left_capture(handle);
             self.dispatch_synthetic_mouse_up(handle, MouseButton::Left);
         }
-        let mut lock = self.state.borrow_mut();
-        let Some(mut func) = lock.callbacks.input.take() else {
-            return Some(1);
-        };
-        let scale_factor = lock.scale_factor;
-        drop(lock);
+        let scale_factor = self.state.borrow().scale_factor;
         let x = lparam.signed_loword() as f32;
         let y = lparam.signed_hiword() as f32;
         let input = PlatformInput::MouseMove(MouseMoveEvent {
@@ -342,13 +336,15 @@ impl WindowsWindowInner {
             pressed_button,
             modifiers: current_modifiers(),
         });
-        let handled = !func(input).propagate;
-        self.state.borrow_mut().callbacks.input = Some(func);
+        let handled = self
+            .dispatch_platform_input(input)
+            .is_some_and(|(propagate, _)| !propagate);
 
         if handled { Some(0) } else { Some(1) }
     }
 
     fn handle_mouse_leave_msg(&self) -> Option<isize> {
+        trace_mouse("WM_MOUSELEAVE");
         let mut lock = self.state.borrow_mut();
         lock.hovered = false;
         if let Some(mut callback) = lock.callbacks.hovered_status_change.take() {
@@ -373,11 +369,11 @@ impl WindowsWindowInner {
 
         let handled = !func(input).propagate;
 
-        let mut lock = self.state.borrow_mut();
-        lock.callbacks.input = Some(func);
+        self.state.borrow_mut().callbacks.input = Some(func);
+        self.flush_pending_input();
 
         if handled {
-            lock.system_key_handled = true;
+            self.state.borrow_mut().system_key_handled = true;
             Some(0)
         } else {
             // we need to call `DefWindowProcW`, or we will lose the system-wide `Alt+F4`, `Alt+{other keys}`
@@ -395,6 +391,7 @@ impl WindowsWindowInner {
         drop(lock);
         func(input);
         self.state.borrow_mut().callbacks.input = Some(func);
+        self.flush_pending_input();
 
         // Always return 0 to indicate that the message was handled, so we could properly handle `ModifiersChanged` event.
         Some(0)
@@ -430,6 +427,7 @@ impl WindowsWindowInner {
         let handled = !func(input).propagate;
 
         self.state.borrow_mut().callbacks.input = Some(func);
+        self.flush_pending_input();
 
         if handled {
             Some(0)
@@ -454,6 +452,7 @@ impl WindowsWindowInner {
 
         let handled = !func(input).propagate;
         self.state.borrow_mut().callbacks.input = Some(func);
+        self.flush_pending_input();
 
         if handled { Some(0) } else { Some(1) }
     }
@@ -485,12 +484,10 @@ impl WindowsWindowInner {
         if button == MouseButton::Left {
             note_left_pressed();
             self.state.borrow_mut().left_captured = true;
-            install_left_release_hook();
+            self.arm_left_watch(handle);
+            trace_mouse("WM_LBUTTONDOWN");
         }
         let mut lock = self.state.borrow_mut();
-        let Some(mut func) = lock.callbacks.input.take() else {
-            return Some(if button == MouseButton::Left { 0 } else { 1 });
-        };
         let x = lparam.signed_loword();
         let y = lparam.signed_hiword();
         let physical_point = point(DevicePixels(x as i32), DevicePixels(y as i32));
@@ -505,8 +502,9 @@ impl WindowsWindowInner {
             click_count,
             first_mouse: false,
         });
-        let handled = !func(input).propagate;
-        self.state.borrow_mut().callbacks.input = Some(func);
+        let handled = self
+            .dispatch_platform_input(input)
+            .is_some_and(|(propagate, _)| !propagate);
 
         // 左键已经 SetCapture. 必须回 0, 否则系统有时不再投递对应的松开.
         if button == MouseButton::Left || handled {
@@ -516,7 +514,37 @@ impl WindowsWindowInner {
         }
     }
 
-    fn end_left_capture(&self) {
+    fn arm_left_watch(&self, handle: HWND) {
+        unsafe {
+            let ret = SetTimer(Some(handle), LEFT_WATCH_TIMER_ID, 16, None);
+            if ret == 0 {
+                log::error!(
+                    "unable to watch the left button: {}",
+                    std::io::Error::last_os_error()
+                );
+            }
+        }
+    }
+
+    fn disarm_left_watch(&self, handle: HWND) {
+        unsafe {
+            KillTimer(Some(handle), LEFT_WATCH_TIMER_ID).log_err();
+        }
+    }
+
+    /// 捕获还在, 物理左键已经起来. 补一次松开, 不依赖 `WM_LBUTTONUP`.
+    fn poll_left_button(&self, handle: HWND) {
+        let captured = self.state.borrow().left_captured;
+        if !should_force_release(captured, query_left_button_down()) {
+            return;
+        }
+        trace_mouse("timer: left button up while captured");
+        self.end_left_capture(handle);
+        self.dispatch_synthetic_mouse_up(handle, MouseButton::Left);
+        self.dispatch_buttonless_move(handle);
+    }
+
+    fn end_left_capture(&self, handle: HWND) {
         let armed = {
             let mut lock = self.state.borrow_mut();
             if !lock.left_captured {
@@ -528,24 +556,10 @@ impl WindowsWindowInner {
         };
         if armed {
             note_left_released();
-            uninstall_left_release_hook();
+            self.disarm_left_watch(handle);
             unsafe { ReleaseCapture().log_err() };
             self.state.borrow_mut().ignore_capture_loss = false;
         }
-    }
-
-    /// 钩子在这颗窗口消息之前看到了左键松开, 而窗口自己还没收到 `WM_LBUTTONUP`.
-    /// 补一次松开, 并让紧跟着的移动不要再把左键当成按住.
-    fn maybe_apply_hooked_release(&self, handle: HWND) -> bool {
-        if !LEFT_UP_SEEN.swap(false, Ordering::SeqCst) {
-            return false;
-        }
-        if !self.state.borrow().left_captured {
-            return false;
-        }
-        self.end_left_capture();
-        self.dispatch_synthetic_mouse_up(handle, MouseButton::Left);
-        true
     }
 
     /// Windows drops `WM_LBUTTONUP` when a captured drag enters the caption or
@@ -560,16 +574,15 @@ impl WindowsWindowInner {
             lock.left_captured = false;
         }
         note_left_released();
-        uninstall_left_release_hook();
+        self.disarm_left_watch(handle);
+        trace_mouse("WM_CAPTURECHANGED");
         self.dispatch_synthetic_mouse_up(handle, MouseButton::Left);
         Some(0)
     }
 
     fn dispatch_synthetic_mouse_up(&self, handle: HWND, button: MouseButton) {
+        trace_mouse("synthetic mouse up");
         let mut lock = self.state.borrow_mut();
-        let Some(mut func) = lock.callbacks.input.take() else {
-            return;
-        };
         let scale_factor = lock.scale_factor;
         let click_count = lock.click_state.current_count.max(1);
         drop(lock);
@@ -587,25 +600,82 @@ impl WindowsWindowInner {
             modifiers: current_modifiers(),
             click_count,
         });
-        let _ = func(input);
+        let _ = self.dispatch_platform_input(input);
+    }
+
+    fn dispatch_buttonless_move(&self, handle: HWND) {
+        trace_mouse("synthetic mouse move");
+        let scale_factor = self.state.borrow().scale_factor;
+        let mut cursor_point = POINT { x: 0, y: 0 };
+        unsafe {
+            GetCursorPos(&mut cursor_point)
+                .context("unable to get cursor position")
+                .log_err();
+            ScreenToClient(handle, &mut cursor_point).ok().log_err();
+        }
+        let input = PlatformInput::MouseMove(MouseMoveEvent {
+            position: logical_point(cursor_point.x as f32, cursor_point.y as f32, scale_factor),
+            pressed_button: None,
+            modifiers: current_modifiers(),
+        });
+        let _ = self.dispatch_platform_input(input);
+    }
+
+    /// 回调正被占用 (嵌套的窗口消息) 时先入队, 外层归还回调后立刻重放.
+    /// 返回 `None` 表示这次没有当场投递. `Some` 是 (propagate, default_prevented).
+    fn dispatch_platform_input(&self, input: PlatformInput) -> Option<(bool, bool)> {
+        let mut func = {
+            let mut lock = self.state.borrow_mut();
+            match lock.callbacks.input.take() {
+                Some(func) => func,
+                None => {
+                    let n = QUEUED_INPUTS.fetch_add(1, Ordering::Relaxed) + 1;
+                    trace_mouse(&format!("input queued while callback busy (total {n})"));
+                    lock.pending_input.push_back(input);
+                    return None;
+                }
+            }
+        };
+        let result = func(input);
         self.state.borrow_mut().callbacks.input = Some(func);
+        self.flush_pending_input();
+        Some((result.propagate, result.default_prevented))
+    }
+
+    fn flush_pending_input(&self) {
+        loop {
+            let (mut func, input) = {
+                let mut lock = self.state.borrow_mut();
+                if lock.pending_input.is_empty() {
+                    return;
+                }
+                let Some(func) = lock.callbacks.input.take() else {
+                    return;
+                };
+                let Some(input) = lock.pending_input.pop_front() else {
+                    lock.callbacks.input = Some(func);
+                    return;
+                };
+                (func, input)
+            };
+            let _ = func(input);
+            self.state.borrow_mut().callbacks.input = Some(func);
+        }
     }
 
     fn handle_mouse_up_msg(
         &self,
-        _handle: HWND,
+        handle: HWND,
         button: MouseButton,
         lparam: LPARAM,
     ) -> Option<isize> {
         if button == MouseButton::Left {
-            self.end_left_capture();
+            trace_mouse("WM_LBUTTONUP");
+            self.end_left_capture(handle);
         } else {
             unsafe { ReleaseCapture().log_err() };
         }
         let mut lock = self.state.borrow_mut();
-        let Some(mut func) = lock.callbacks.input.take() else {
-            return Some(if button == MouseButton::Left { 0 } else { 1 });
-        };
         let x = lparam.signed_loword() as f32;
         let y = lparam.signed_hiword() as f32;
         let click_count = lock.click_state.current_count;
@@ -618,8 +688,9 @@ impl WindowsWindowInner {
             modifiers: current_modifiers(),
             click_count,
         });
-        let handled = !func(input).propagate;
-        self.state.borrow_mut().callbacks.input = Some(func);
+        let handled = self
+            .dispatch_platform_input(input)
+            .is_some_and(|(propagate, _)| !propagate);
 
         if button == MouseButton::Left || handled {
             Some(0)
@@ -695,6 +766,7 @@ impl WindowsWindowInner {
         });
         let handled = !func(input).propagate;
         self.state.borrow_mut().callbacks.input = Some(func);
+        self.flush_pending_input();
 
         if handled { Some(0) } else { Some(1) }
     }
@@ -735,6 +807,7 @@ impl WindowsWindowInner {
         });
         let handled = !func(event).propagate;
         self.state.borrow_mut().callbacks.input = Some(func);
+        self.flush_pending_input();
 
         if handled { Some(0) } else { Some(1) }
     }
@@ -1048,28 +1121,17 @@ impl WindowsWindowInner {
         Some(HTCLIENT as _)
     }
 
-    fn handle_nc_mouse_move_msg(
-        &self,
-        handle: HWND,
-        lparam: LPARAM,
-        force_left_up: bool,
-    ) -> Option<isize> {
+    fn handle_nc_mouse_move_msg(&self, handle: HWND, lparam: LPARAM) -> Option<isize> {
         self.start_tracking_mouse(handle, TME_LEAVE | TME_NONCLIENT);
 
-        let mut lock = self.state.borrow_mut();
-        let mut func = lock.callbacks.input.take()?;
-        let scale_factor = lock.scale_factor;
-        drop(lock);
-
+        let scale_factor = self.state.borrow().scale_factor;
         let mut cursor_point = POINT {
             x: lparam.signed_loword().into(),
             y: lparam.signed_hiword().into(),
         };
         unsafe { ScreenToClient(handle, &mut cursor_point).ok().log_err() };
         let mut pressed_button = current_pressed_button();
-        if (force_left_up || left_release_latched())
-            && pressed_button == Some(MouseButton::Left)
-        {
+        if left_release_latched() && pressed_button == Some(MouseButton::Left) {
             pressed_button = None;
         }
         let input = PlatformInput::MouseMove(MouseMoveEvent {
@@ -1077,8 +1139,9 @@ impl WindowsWindowInner {
             pressed_button,
             modifiers: current_modifiers(),
         });
-        let handled = !func(input).propagate;
-        self.state.borrow_mut().callbacks.input = Some(func);
+        let handled = self
+            .dispatch_platform_input(input)
+            .is_some_and(|(propagate, _)| !propagate);
 
         if handled { Some(0) } else { None }
     }
@@ -1090,35 +1153,31 @@ impl WindowsWindowInner {
         wparam: WPARAM,
         lparam: LPARAM,
     ) -> Option<isize> {
-        let mut lock = self.state.borrow_mut();
-        if let Some(mut func) = lock.callbacks.input.take() {
-            let scale_factor = lock.scale_factor;
-            let mut cursor_point = POINT {
-                x: lparam.signed_loword().into(),
-                y: lparam.signed_hiword().into(),
-            };
-            unsafe { ScreenToClient(handle, &mut cursor_point).ok().log_err() };
-            let physical_point = point(DevicePixels(cursor_point.x), DevicePixels(cursor_point.y));
-            let click_count = lock.click_state.update(button, physical_point);
-            drop(lock);
-
-            let input = PlatformInput::MouseDown(MouseDownEvent {
-                button,
-                position: logical_point(cursor_point.x as f32, cursor_point.y as f32, scale_factor),
-                modifiers: current_modifiers(),
-                click_count,
-                first_mouse: false,
-            });
-            let result = func(input);
-            let handled = !result.propagate || result.default_prevented;
-            self.state.borrow_mut().callbacks.input = Some(func);
-
+        let scale_factor = self.state.borrow().scale_factor;
+        let mut cursor_point = POINT {
+            x: lparam.signed_loword().into(),
+            y: lparam.signed_hiword().into(),
+        };
+        unsafe { ScreenToClient(handle, &mut cursor_point).ok().log_err() };
+        let physical_point = point(DevicePixels(cursor_point.x), DevicePixels(cursor_point.y));
+        let click_count = self
+            .state
+            .borrow_mut()
+            .click_state
+            .update(button, physical_point);
+        let input = PlatformInput::MouseDown(MouseDownEvent {
+            button,
+            position: logical_point(cursor_point.x as f32, cursor_point.y as f32, scale_factor),
+            modifiers: current_modifiers(),
+            click_count,
+            first_mouse: false,
+        });
+        if let Some((propagate, default_prevented)) = self.dispatch_platform_input(input) {
+            let handled = !propagate || default_prevented;
             if handled {
                 return Some(0);
             }
-        } else {
-            drop(lock);
-        };
+        }
 
         // Since these are handled in handle_nc_mouse_up_msg we must prevent the default window proc
         if button == MouseButton::Left {
@@ -1142,32 +1201,25 @@ impl WindowsWindowInner {
         lparam: LPARAM,
     ) -> Option<isize> {
         if button == MouseButton::Left {
-            self.end_left_capture();
+            self.end_left_capture(handle);
         }
-        let mut lock = self.state.borrow_mut();
-        if let Some(mut func) = lock.callbacks.input.take() {
-            let scale_factor = lock.scale_factor;
-            drop(lock);
-
-            let mut cursor_point = POINT {
-                x: lparam.signed_loword().into(),
-                y: lparam.signed_hiword().into(),
-            };
-            unsafe { ScreenToClient(handle, &mut cursor_point).ok().log_err() };
-            let input = PlatformInput::MouseUp(MouseUpEvent {
-                button,
-                position: logical_point(cursor_point.x as f32, cursor_point.y as f32, scale_factor),
-                modifiers: current_modifiers(),
-                click_count: 1,
-            });
-            let handled = !func(input).propagate;
-            self.state.borrow_mut().callbacks.input = Some(func);
-
-            if handled {
-                return Some(0);
-            }
-        } else {
-            drop(lock);
+        let scale_factor = self.state.borrow().scale_factor;
+        let mut cursor_point = POINT {
+            x: lparam.signed_loword().into(),
+            y: lparam.signed_hiword().into(),
+        };
+        unsafe { ScreenToClient(handle, &mut cursor_point).ok().log_err() };
+        let input = PlatformInput::MouseUp(MouseUpEvent {
+            button,
+            position: logical_point(cursor_point.x as f32, cursor_point.y as f32, scale_factor),
+            modifiers: current_modifiers(),
+            click_count: 1,
+        });
+        if self
+            .dispatch_platform_input(input)
+            .is_some_and(|(propagate, _)| !propagate)
+        {
+            return Some(0);
         }
 
         let last_pressed = self.state.borrow_mut().nc_button_pressed.take();
@@ -1598,12 +1650,18 @@ fn is_virtual_key_pressed(vkey: VIRTUAL_KEY) -> bool {
 }
 
 pub(crate) fn missed_button_up_while_captured(left_captured: bool, left_down: bool) -> bool {
-    left_captured && !left_down
+    should_force_release(left_captured, left_down)
+}
+
+/// 捕获还在, 而这一路信号已经说左键起来. 定时器传物理按键,
+/// 移动消息传综合后的 `left_down`.
+pub(crate) fn should_force_release(left_captured: bool, button_down: bool) -> bool {
+    left_captured && !button_down
 }
 
 /// 左键是否还按着.
-/// 消息标志和 `GetAsyncKeyState` 在松开被吃掉后都可能仍为真.
-/// `release_latched` 为真表示钩子或上次松开已经确认按钮起来, 直到下一次按下.
+/// 消息标志在松开被吃掉后仍可能为真. `release_latched` 为真表示
+/// 已经确认松开, 直到下一次按下.
 pub(crate) fn resolve_left_button(
     message_says_down: bool,
     physical_down: bool,
@@ -1612,12 +1670,9 @@ pub(crate) fn resolve_left_button(
     !release_latched && message_says_down && physical_down
 }
 
-/// 按住左键期间安装. 拖到菜单栏, 侧栏, 页签或窗口外再松开时,
-/// 窗口可能收不到 `WM_LBUTTONUP`, 但这个钩子看得到.
-static LEFT_UP_SEEN: AtomicBool = AtomicBool::new(false);
 /// 一旦确认松开, 后续移动都不要再报告左键按住, 直到下一次按下.
 static LEFT_RELEASE_LATCH: AtomicBool = AtomicBool::new(true);
-static LEFT_RELEASE_HOOK: AtomicIsize = AtomicIsize::new(0);
+static QUEUED_INPUTS: AtomicUsize = AtomicUsize::new(0);
 
 fn left_release_latched() -> bool {
     LEFT_RELEASE_LATCH.load(Ordering::SeqCst)
@@ -1625,56 +1680,18 @@ fn left_release_latched() -> bool {
 
 fn note_left_pressed() {
     LEFT_RELEASE_LATCH.store(false, Ordering::SeqCst);
-    LEFT_UP_SEEN.store(false, Ordering::SeqCst);
 }
 
 fn note_left_released() {
     LEFT_RELEASE_LATCH.store(true, Ordering::SeqCst);
 }
 
-fn install_left_release_hook() {
-    if LEFT_RELEASE_HOOK.load(Ordering::SeqCst) != 0 {
-        return;
-    }
-    unsafe {
-        match SetWindowsHookExW(WH_MOUSE_LL, Some(low_level_mouse), None, 0) {
-            Ok(hook) => {
-                LEFT_RELEASE_HOOK.store(hook.0 as isize, Ordering::SeqCst);
-                std::mem::forget(hook);
-            }
-            Err(err) => {
-                log::warn!("could not watch the left button release: {err}");
-            }
-        }
-    }
-}
-
-fn uninstall_left_release_hook() {
-    LEFT_UP_SEEN.store(false, Ordering::SeqCst);
-    let raw = LEFT_RELEASE_HOOK.swap(0, Ordering::SeqCst);
-    if raw == 0 {
-        return;
-    }
-    unsafe {
-        let _ = UnhookWindowsHookEx(HHOOK(raw as *mut std::ffi::c_void));
-    }
-}
-
-unsafe extern "system" fn low_level_mouse(code: i32, wparam: WPARAM, lparam: LPARAM) -> LRESULT {
-    if code >= 0 && wparam.0 as u32 == WM_LBUTTONUP {
-        LEFT_UP_SEEN.store(true, Ordering::SeqCst);
-        note_left_released();
-    }
-    // `hhk` 被系统忽略. 传 None, 避免在钩子里再解一次句柄.
-    unsafe { CallNextHookEx(None, code, wparam, lparam) }
-}
-
-fn physical_left_button_down() -> bool {
+pub(crate) fn query_left_button_down() -> bool {
     unsafe { GetAsyncKeyState(VK_LBUTTON.0 as i32) < 0 }
 }
 
 fn current_pressed_button() -> Option<MouseButton> {
-    if physical_left_button_down() {
+    if query_left_button_down() && !left_release_latched() {
         Some(MouseButton::Left)
     } else if is_virtual_key_pressed(VK_RBUTTON) {
         Some(MouseButton::Right)
@@ -1682,6 +1699,31 @@ fn current_pressed_button() -> Option<MouseButton> {
         Some(MouseButton::Middle)
     } else {
         None
+    }
+}
+
+fn trace_mouse(event: &str) {
+    use std::io::Write;
+    use std::sync::OnceLock;
+    static ON: OnceLock<bool> = OnceLock::new();
+    let enabled = *ON.get_or_init(|| {
+        std::env::var_os("SCORE_SYNC_TRACE_MOUSE").is_some_and(|value| value == "1")
+    });
+    if !enabled {
+        return;
+    }
+    let millis = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map(|d| d.as_millis())
+        .unwrap_or(0);
+    let path = std::env::temp_dir().join("score_sync_mouse.log");
+    let line = format!("{millis} gpui {event}\n");
+    if let Ok(mut file) = std::fs::OpenOptions::new()
+        .create(true)
+        .append(true)
+        .open(path)
+    {
+        let _ = file.write_all(line.as_bytes());
     }
 }
 
@@ -1766,7 +1808,7 @@ fn get_frame_thickness(dpi: u32) -> i32 {
 
 #[cfg(test)]
 mod capture_tests {
-    use super::{missed_button_up_while_captured, resolve_left_button};
+    use super::{missed_button_up_while_captured, resolve_left_button, should_force_release};
 
     #[test]
     fn swallowed_release_keeps_mk_lbutton_but_physical_button_is_up() {
@@ -1781,10 +1823,16 @@ mod capture_tests {
 
     #[test]
     fn release_over_another_panel_stays_up_even_if_both_flags_still_say_down() {
-        // 松开发生在菜单栏, 页签或侧栏. 窗口消息和 GetAsyncKeyState 都还说按着,
-        // 钩子已经记下松开. 回到画布也不能继续拖.
+        // 松开已经确认后, 即使消息标志和物理查询都还说按着, 也不再当成按住.
         assert!(!resolve_left_button(true, true, true));
         assert!(resolve_left_button(true, true, false));
+    }
+
+    #[test]
+    fn timer_forces_release_when_capture_is_held_and_the_button_is_up() {
+        assert!(should_force_release(true, false));
+        assert!(!should_force_release(true, true));
+        assert!(!should_force_release(false, false));
     }
 }
 

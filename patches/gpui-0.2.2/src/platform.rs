@@ -85,6 +85,20 @@ pub(crate) use windows::*;
 #[cfg(any(test, feature = "test-support"))]
 pub use test::{TestDispatcher, TestScreenCaptureSource, TestScreenCaptureStream};
 
+/// 左键此刻是否按着.
+/// Windows 看 `GetAsyncKeyState`. 其它平台对不上物理按键时返回 `true`,
+/// 调用方就不会把还在进行的拖动误判成已经松开.
+pub fn left_button_physically_down() -> bool {
+    #[cfg(target_os = "windows")]
+    {
+        query_left_button_down()
+    }
+    #[cfg(not(target_os = "windows"))]
+    {
+        true
+    }
+}
+
 /// Returns a background executor for the current platform.
 pub fn background_executor() -> BackgroundExecutor {
     current_platform(true).background_executor()
