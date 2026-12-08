@@ -1,4 +1,5 @@
 use std::rc::Rc;
+use std::sync::atomic::{AtomicBool, AtomicIsize, Ordering};
 
 use ::util::ResultExt;
 use anyhow::Context as _;
@@ -38,6 +39,13 @@ impl WindowsWindowInner {
         wparam: WPARAM,
         lparam: LPARAM,
     ) -> LRESULT {
+        // 真正的 WM_LBUTTONUP / WM_NCLBUTTONUP 自己会结束捕获.
+        // 其余消息若钩子已经看到物理松开, 先补一次松开, 再处理这颗消息.
+        let forced_up = if msg == WM_LBUTTONUP || msg == WM_NCLBUTTONUP {
+            false
+        } else {
+            self.maybe_apply_hooked_release(handle)
+        };
         let handled = match msg {
             WM_ACTIVATE => self.handle_activate_msg(wparam),
             WM_CREATE => self.handle_create_msg(handle),
@@ -53,11 +61,14 @@ impl WindowsWindowInner {
             WM_NCHITTEST => self.handle_hit_test_msg(handle, msg, wparam, lparam),
             WM_PAINT => self.handle_paint_msg(handle),
             WM_CLOSE => self.handle_close_msg(),
-            WM_DESTROY => self.handle_destroy_msg(handle),
-            WM_MOUSEMOVE => self.handle_mouse_move_msg(handle, lparam, wparam),
+            WM_DESTROY => {
+                uninstall_left_release_hook();
+                self.handle_destroy_msg(handle)
+            }
+            WM_MOUSEMOVE => self.handle_mouse_move_msg(handle, lparam, wparam, forced_up),
             WM_CAPTURECHANGED => self.handle_capture_changed(handle),
             WM_MOUSELEAVE | WM_NCMOUSELEAVE => self.handle_mouse_leave_msg(),
-            WM_NCMOUSEMOVE => self.handle_nc_mouse_move_msg(handle, lparam),
+            WM_NCMOUSEMOVE => self.handle_nc_mouse_move_msg(handle, lparam, forced_up),
             // Treat double click as a second single click, since we track the double clicks ourselves.
             // If you don't interact with any elements, this will fall through to the windows default
             // behavior of toggling whether the window is maximized.
@@ -281,13 +292,24 @@ impl WindowsWindowInner {
         Some(0)
     }
 
-    fn handle_mouse_move_msg(&self, handle: HWND, lparam: LPARAM, wparam: WPARAM) -> Option<isize> {
+    fn handle_mouse_move_msg(
+        &self,
+        handle: HWND,
+        lparam: LPARAM,
+        wparam: WPARAM,
+        force_left_up: bool,
+    ) -> Option<isize> {
         self.start_tracking_mouse(handle, TME_LEAVE);
 
         let flags = MODIFIERKEYS_FLAGS(wparam.loword() as u32);
-        // 拖出窗口后松开, WM_LBUTTONUP 可能丢失, 但这颗 WM_MOUSEMOVE 的
-        // wParam 仍带着 MK_LBUTTON. 必须再问一次按键真实状态.
-        let left_down = resolve_left_button(flags.contains(MK_LBUTTON), physical_left_button_down());
+        // 拖到别的面板或窗口外再松开时, WM_LBUTTONUP 可能根本不到.
+        // 这颗移动的 wParam 仍可能带着 MK_LBUTTON, GetAsyncKeyState 也可能
+        // 还说按着. 低级钩子看到的物理松开优先.
+        let left_down = resolve_left_button(
+            flags.contains(MK_LBUTTON),
+            physical_left_button_down(),
+            force_left_up || left_release_latched(),
+        );
         let pressed_button = if left_down {
             Some(MouseButton::Left)
         } else if flags.contains(MK_RBUTTON) {
@@ -461,11 +483,13 @@ impl WindowsWindowInner {
     ) -> Option<isize> {
         unsafe { SetCapture(handle) };
         if button == MouseButton::Left {
+            note_left_pressed();
             self.state.borrow_mut().left_captured = true;
+            install_left_release_hook();
         }
         let mut lock = self.state.borrow_mut();
         let Some(mut func) = lock.callbacks.input.take() else {
-            return Some(1);
+            return Some(if button == MouseButton::Left { 0 } else { 1 });
         };
         let x = lparam.signed_loword();
         let y = lparam.signed_hiword();
@@ -484,7 +508,12 @@ impl WindowsWindowInner {
         let handled = !func(input).propagate;
         self.state.borrow_mut().callbacks.input = Some(func);
 
-        if handled { Some(0) } else { Some(1) }
+        // 左键已经 SetCapture. 必须回 0, 否则系统有时不再投递对应的松开.
+        if button == MouseButton::Left || handled {
+            Some(0)
+        } else {
+            Some(1)
+        }
     }
 
     fn end_left_capture(&self) {
@@ -498,9 +527,25 @@ impl WindowsWindowInner {
             true
         };
         if armed {
+            note_left_released();
+            uninstall_left_release_hook();
             unsafe { ReleaseCapture().log_err() };
             self.state.borrow_mut().ignore_capture_loss = false;
         }
+    }
+
+    /// 钩子在这颗窗口消息之前看到了左键松开, 而窗口自己还没收到 `WM_LBUTTONUP`.
+    /// 补一次松开, 并让紧跟着的移动不要再把左键当成按住.
+    fn maybe_apply_hooked_release(&self, handle: HWND) -> bool {
+        if !LEFT_UP_SEEN.swap(false, Ordering::SeqCst) {
+            return false;
+        }
+        if !self.state.borrow().left_captured {
+            return false;
+        }
+        self.end_left_capture();
+        self.dispatch_synthetic_mouse_up(handle, MouseButton::Left);
+        true
     }
 
     /// Windows drops `WM_LBUTTONUP` when a captured drag enters the caption or
@@ -514,6 +559,8 @@ impl WindowsWindowInner {
             }
             lock.left_captured = false;
         }
+        note_left_released();
+        uninstall_left_release_hook();
         self.dispatch_synthetic_mouse_up(handle, MouseButton::Left);
         Some(0)
     }
@@ -557,7 +604,7 @@ impl WindowsWindowInner {
         }
         let mut lock = self.state.borrow_mut();
         let Some(mut func) = lock.callbacks.input.take() else {
-            return Some(1);
+            return Some(if button == MouseButton::Left { 0 } else { 1 });
         };
         let x = lparam.signed_loword() as f32;
         let y = lparam.signed_hiword() as f32;
@@ -574,7 +621,11 @@ impl WindowsWindowInner {
         let handled = !func(input).propagate;
         self.state.borrow_mut().callbacks.input = Some(func);
 
-        if handled { Some(0) } else { Some(1) }
+        if button == MouseButton::Left || handled {
+            Some(0)
+        } else {
+            Some(1)
+        }
     }
 
     fn handle_xbutton_msg(
@@ -997,7 +1048,12 @@ impl WindowsWindowInner {
         Some(HTCLIENT as _)
     }
 
-    fn handle_nc_mouse_move_msg(&self, handle: HWND, lparam: LPARAM) -> Option<isize> {
+    fn handle_nc_mouse_move_msg(
+        &self,
+        handle: HWND,
+        lparam: LPARAM,
+        force_left_up: bool,
+    ) -> Option<isize> {
         self.start_tracking_mouse(handle, TME_LEAVE | TME_NONCLIENT);
 
         let mut lock = self.state.borrow_mut();
@@ -1010,9 +1066,15 @@ impl WindowsWindowInner {
             y: lparam.signed_hiword().into(),
         };
         unsafe { ScreenToClient(handle, &mut cursor_point).ok().log_err() };
+        let mut pressed_button = current_pressed_button();
+        if (force_left_up || left_release_latched())
+            && pressed_button == Some(MouseButton::Left)
+        {
+            pressed_button = None;
+        }
         let input = PlatformInput::MouseMove(MouseMoveEvent {
             position: logical_point(cursor_point.x as f32, cursor_point.y as f32, scale_factor),
-            pressed_button: current_pressed_button(),
+            pressed_button,
             modifiers: current_modifiers(),
         });
         let handled = !func(input).propagate;
@@ -1539,10 +1601,72 @@ pub(crate) fn missed_button_up_while_captured(left_captured: bool, left_down: bo
     left_captured && !left_down
 }
 
-/// `WM_MOUSEMOVE` 的 `MK_LBUTTON` 在松开消息丢失后仍可能为真.
-/// 只有消息标志和按键真实状态都按下, 才算左键还按着.
-pub(crate) fn resolve_left_button(message_says_down: bool, physical_down: bool) -> bool {
-    message_says_down && physical_down
+/// 左键是否还按着.
+/// 消息标志和 `GetAsyncKeyState` 在松开被吃掉后都可能仍为真.
+/// `release_latched` 为真表示钩子或上次松开已经确认按钮起来, 直到下一次按下.
+pub(crate) fn resolve_left_button(
+    message_says_down: bool,
+    physical_down: bool,
+    release_latched: bool,
+) -> bool {
+    !release_latched && message_says_down && physical_down
+}
+
+/// 按住左键期间安装. 拖到菜单栏, 侧栏, 页签或窗口外再松开时,
+/// 窗口可能收不到 `WM_LBUTTONUP`, 但这个钩子看得到.
+static LEFT_UP_SEEN: AtomicBool = AtomicBool::new(false);
+/// 一旦确认松开, 后续移动都不要再报告左键按住, 直到下一次按下.
+static LEFT_RELEASE_LATCH: AtomicBool = AtomicBool::new(true);
+static LEFT_RELEASE_HOOK: AtomicIsize = AtomicIsize::new(0);
+
+fn left_release_latched() -> bool {
+    LEFT_RELEASE_LATCH.load(Ordering::SeqCst)
+}
+
+fn note_left_pressed() {
+    LEFT_RELEASE_LATCH.store(false, Ordering::SeqCst);
+    LEFT_UP_SEEN.store(false, Ordering::SeqCst);
+}
+
+fn note_left_released() {
+    LEFT_RELEASE_LATCH.store(true, Ordering::SeqCst);
+}
+
+fn install_left_release_hook() {
+    if LEFT_RELEASE_HOOK.load(Ordering::SeqCst) != 0 {
+        return;
+    }
+    unsafe {
+        match SetWindowsHookExW(WH_MOUSE_LL, Some(low_level_mouse), None, 0) {
+            Ok(hook) => {
+                LEFT_RELEASE_HOOK.store(hook.0 as isize, Ordering::SeqCst);
+                std::mem::forget(hook);
+            }
+            Err(err) => {
+                log::warn!("could not watch the left button release: {err}");
+            }
+        }
+    }
+}
+
+fn uninstall_left_release_hook() {
+    LEFT_UP_SEEN.store(false, Ordering::SeqCst);
+    let raw = LEFT_RELEASE_HOOK.swap(0, Ordering::SeqCst);
+    if raw == 0 {
+        return;
+    }
+    unsafe {
+        let _ = UnhookWindowsHookEx(HHOOK(raw as *mut std::ffi::c_void));
+    }
+}
+
+unsafe extern "system" fn low_level_mouse(code: i32, wparam: WPARAM, lparam: LPARAM) -> LRESULT {
+    if code >= 0 && wparam.0 as u32 == WM_LBUTTONUP {
+        LEFT_UP_SEEN.store(true, Ordering::SeqCst);
+        note_left_released();
+    }
+    // `hhk` 被系统忽略. 传 None, 避免在钩子里再解一次句柄.
+    unsafe { CallNextHookEx(None, code, wparam, lparam) }
 }
 
 fn physical_left_button_down() -> bool {
@@ -1648,11 +1772,19 @@ mod capture_tests {
     fn swallowed_release_keeps_mk_lbutton_but_physical_button_is_up() {
         // 拖出界面后 WM_LBUTTONUP 丢失. 回到窗口的移动消息仍带 MK_LBUTTON,
         // 按键本身已经起来. 只信消息标志的话会继续拖.
-        let left_down = resolve_left_button(true, false);
+        let left_down = resolve_left_button(true, false, false);
         assert!(!left_down);
         assert!(missed_button_up_while_captured(true, left_down));
-        assert!(resolve_left_button(true, true));
+        assert!(resolve_left_button(true, true, false));
         assert!(!missed_button_up_while_captured(false, false));
+    }
+
+    #[test]
+    fn release_over_another_panel_stays_up_even_if_both_flags_still_say_down() {
+        // 松开发生在菜单栏, 页签或侧栏. 窗口消息和 GetAsyncKeyState 都还说按着,
+        // 钩子已经记下松开. 回到画布也不能继续拖.
+        assert!(!resolve_left_button(true, true, true));
+        assert!(resolve_left_button(true, true, false));
     }
 }
 

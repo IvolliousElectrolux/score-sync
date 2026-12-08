@@ -783,6 +783,19 @@ impl Render for ScoreSyncApp {
                 }),
             )
             .relative()
+            // 捕获阶段, 且在子面板之前. 松手发生在菜单栏, 页签, 侧栏时,
+            // 那些面板的冒泡处理拦不住这次结束.
+            .capture_any_mouse_up(cx.listener(|this, ev: &MouseUpEvent, _, cx| {
+                if ev.button != MouseButton::Left {
+                    return;
+                }
+                if !matches!(this.side_tool, SideTool::Mask | SideTool::Project) {
+                    return;
+                }
+                let x = f32::from(ev.position.x);
+                let y = f32::from(ev.position.y);
+                this.mask_tool.update(cx, |m, cx| m.root_mouse_up(x, y, cx));
+            }))
             .on_mouse_down(
                 MouseButton::Left,
                 cx.listener(|this, _, window, cx| {

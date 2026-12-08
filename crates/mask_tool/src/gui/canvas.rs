@@ -130,6 +130,11 @@ impl MaskToolApp {
         if !self.has_canvas_preview() {
             return;
         }
+        // 上一次拖动的松开若丢在别的面板上, 这里可能还留着 drag.
+        // 新的按下说明那次已经松开, 先结束, 再按这次点击处理.
+        if ev.button == MouseButton::Left && self.drag.is_some() {
+            self.apply_mouse_up_at(ev.position, cx);
+        }
         if ev.click_count >= 2 && ev.button == MouseButton::Left {
             self.fit_to_view(cx);
             return;

@@ -691,6 +691,11 @@ impl Render for MaskToolApp {
                 }),
             )
             .relative()
+            .capture_any_mouse_up(cx.listener(|this, ev: &MouseUpEvent, _, cx| {
+                if ev.button == MouseButton::Left && this.drag.is_some() {
+                    this.apply_mouse_up_at(ev.position, cx);
+                }
+            }))
             .flex()
             .flex_col()
             .size_full()
