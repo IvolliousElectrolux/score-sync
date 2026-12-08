@@ -88,14 +88,21 @@ pub fn intern_key(key: &str) -> &'static str {
 }
 
 /// `rest` 如 `"s"` / `"shift-s"` / `"shift-z"`.
-/// `secondary-` 在 Mac 是 ⌘、在 Win/Linux 是 Ctrl; 另绑一份 `ctrl-` 让 Mac 上 Control 也能用.
+/// 主修饰键在 Mac 是 ⌘ (`cmd-`), 在 Win/Linux 是 Ctrl.
+/// gpui 0.3 的 `KeyBinding::new` 不解析 `secondary-`, 传进去会在启动时 panic.
+/// 另绑一份 `ctrl-`, 让 Mac 上 Control 也能用.
 pub fn bind_primary<A: Action + Clone>(
     rest: &str,
     action: A,
     context: Option<&str>,
 ) -> [KeyBinding; 2] {
+    let primary = if cfg!(target_os = "macos") {
+        format!("cmd-{rest}")
+    } else {
+        format!("ctrl-{rest}")
+    };
     [
-        KeyBinding::new(intern_key(&format!("secondary-{rest}")), action.clone(), context),
+        KeyBinding::new(intern_key(&primary), action.clone(), context),
         KeyBinding::new(intern_key(&format!("ctrl-{rest}")), action, context),
     ]
 }
