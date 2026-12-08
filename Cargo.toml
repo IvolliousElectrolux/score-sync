@@ -54,6 +54,7 @@ embed-resource = "3"
 gpui-pre = { path = "patches/gpui-pre-0.3.16" }
 gpui-pre-windows = { path = "patches/gpui-pre-windows-0.3.16" }
 gpui-pre-d3d11 = { path = "patches/gpui-pre-d3d11-0.3.16" }
+gpui-pre-macos = { path = "patches/gpui-pre-macos-0.3.16" }
 
 # 日常 `cargo run -r`: 够快, 链接不再拖到数分钟.
 [profile.release]

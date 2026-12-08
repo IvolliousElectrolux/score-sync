@@ -276,8 +276,8 @@ impl PhotoEditApp {
                                     .translate(center)
                                     .rotate(radians(layer.rotate_deg.to_radians()))
                                     .translate(point(
-                                        gpui::ScaledPixels(-f32::from(center.x)),
-                                        gpui::ScaledPixels(-f32::from(center.y)),
+                                        gpui::ScaledPixels(-center.x.0),
+                                        gpui::ScaledPixels(-center.y.0),
                                     )),
                             )
                         } else {
