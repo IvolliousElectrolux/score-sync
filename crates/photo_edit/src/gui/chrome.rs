@@ -179,7 +179,7 @@ impl PhotoEditApp {
             .on_mouse_up(
                 gpui::MouseButton::Left,
                 cx.listener(move |this, _, window, cx| {
-                    this.focus_handle.focus(window);
+                    this.focus_handle.focus(window, cx);
                     f(this, window, cx);
                 }),
             )
@@ -421,7 +421,7 @@ impl PhotoEditApp {
                                 .on_mouse_up(
                                     MouseButton::Left,
                                     cx.listener(move |this, _, window, cx| {
-                                        this.focus_handle.focus(window);
+                                        this.focus_handle.focus(window, cx);
                                         this.toggle_layer_vis(storage, cx);
                                     }),
                                 ),
@@ -439,7 +439,7 @@ impl PhotoEditApp {
                                 .on_mouse_down(
                                     MouseButton::Left,
                                     cx.listener(move |this, ev: &MouseDownEvent, window, cx| {
-                                        this.focus_handle.focus(window);
+                                        this.focus_handle.focus(window, cx);
                                         let mx = f32::from(ev.position.x);
                                         let my = f32::from(ev.position.y);
                                         let (ox, oy) = this

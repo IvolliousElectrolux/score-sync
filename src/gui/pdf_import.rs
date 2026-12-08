@@ -726,7 +726,7 @@ impl ScoreSyncApp {
         if !self.pdf_import_field_focused(window, cx) {
             return;
         }
-        self.focus_handle.focus(window);
+        self.focus_handle.focus(window, cx);
         self.commit_pdf_import_fields(cx);
         self.commit_preview_page_field(cx);
     }
@@ -1484,7 +1484,8 @@ impl ScoreSyncApp {
                     size: size(px(dw), px(dh)),
                 };
                 let _ =
-                    window.paint_image(img_bounds, gpui::Corners::default(), img.clone(), 0, false);
+                    window.paint_image(img_bounds,
+img_bounds, gpui::Corners::default(), img.clone(), 0, false);
             },
         )
         .size_full();

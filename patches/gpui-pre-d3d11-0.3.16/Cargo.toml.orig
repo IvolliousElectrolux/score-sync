@@ -1,0 +1,43 @@
+[package]
+name = "gpui-pre-d3d11"
+version = "0.3.16"
+edition = { workspace = true }
+publish = true
+license = "Apache-2.0"
+description = "Zed's `gpui_d3d11` crate (gpui-pre snapshot of zed@344bcda)"
+repository = "https://github.com/zed-industries/zed"
+
+[package.metadata.gpui-pre]
+zed-crate = "gpui_d3d11"
+zed-version = "0.1.0"
+zed-rev = "344bcda06a42124147911e689684d48a8853ef6b"
+
+[lib]
+path = "src/gpui_d3d11.rs"
+doctest = false
+name = "gpui_d3d11"
+
+[features]
+test-support = ["gpui/test-support", "dep:image"]
+
+[target.'cfg(target_os = "windows")'.dependencies]
+anyhow = { workspace = true }
+etagere = { workspace = true }
+gpui = { workspace = true }
+gpui_util = { workspace = true }
+image = { workspace = true, optional = true }
+itertools = { workspace = true }
+log = { workspace = true }
+parking_lot = { workspace = true }
+windows = { workspace = true, features = [
+    "Win32_Graphics_Direct3D",
+    "Win32_Graphics_Direct3D11",
+    "Win32_Graphics_DirectComposition",
+    "Win32_Graphics_Dxgi_Common",
+] }
+
+[target.'cfg(target_os = "windows")'.build-dependencies]
+find-msvc-tools = { workspace = true }
+
+[lints]
+workspace = true

@@ -7,6 +7,11 @@ version = "1.10.3"
 edition = "2021"
 license = "MIT"
 
+# gpui-kit 0.13.0 把 gpui-pre 0.3.16 重新导出成 gpui.
+# 应用代码继续 `use gpui::...`. 不打开 component / assets, 避免把组件库编进来.
+[workspace.dependencies]
+gpui = { package = "gpui-kit", version = "=0.13.0", default-features = false, features = ["gpui-pre"] }
+
 [package]
 name = "score_sync"
 version.workspace = true
@@ -17,7 +22,7 @@ license.workspace = true
 [dependencies]
 async-channel = "2"
 clap = { version = "4", features = ["derive"] }
-gpui = { version = "0.2.2", default-features = false, features = ["windows-manifest", "font-kit"] }
+gpui.workspace = true
 image = { version = "0.25", default-features = false, features = ["png", "jpeg", "tiff", "bmp", "webp"] }
 mask_tool = { path = "crates/mask_tool" }
 apply_bg = { path = "crates/apply_bg" }
@@ -42,9 +47,13 @@ winreg = "0.52"
 [target.'cfg(windows)'.build-dependencies]
 embed-resource = "3"
 
-# GPUI 0.2.2 的 Windows load_cursor 漏了 IDC_SIZENWSE / IDC_SIZENESW, 斜向会变成箭头.
+# score_sync 对 gpui-pre 0.3.16 的最小补丁: 图片旋转, 透明度, 按键连发.
+# Windows 平台补丁: 拖出窗口/标题栏后仍能结束左键拖动, OpenHand 光标.
+# 斜向缩放光标上游已经补上, 不再重复.
 [patch.crates-io]
-gpui = { path = "patches/gpui-0.2.2" }
+gpui-pre = { path = "patches/gpui-pre-0.3.16" }
+gpui-pre-windows = { path = "patches/gpui-pre-windows-0.3.16" }
+gpui-pre-d3d11 = { path = "patches/gpui-pre-d3d11-0.3.16" }
 
 # 日常 `cargo run -r`: 够快, 链接不再拖到数分钟.
 [profile.release]

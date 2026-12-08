@@ -66,6 +66,19 @@ pub fn wheel_page_delta(ev: &ScrollWheelEvent) -> Option<i32> {
     }
 }
 
+/// gpui-pre 0.3 的 `KeyBinding::new` 只要 `'static` 键串. 用户改快捷键时会反复进来, 相同字符串复用同一份.
+pub fn intern_key(key: &str) -> &'static str {
+    use std::sync::Mutex;
+    static KEYS: Mutex<Vec<&'static str>> = Mutex::new(Vec::new());
+    let mut keys = KEYS.lock().unwrap_or_else(|err| err.into_inner());
+    if let Some(found) = keys.iter().copied().find(|item| *item == key) {
+        return found;
+    }
+    let leaked: &'static str = Box::leak(key.to_string().into_boxed_str());
+    keys.push(leaked);
+    leaked
+}
+
 /// `rest` 如 `"s"` / `"shift-s"` / `"shift-z"`.
 /// `secondary-` 在 Mac 是 ⌘、在 Win/Linux 是 Ctrl; 另绑一份 `ctrl-` 让 Mac 上 Control 也能用.
 pub fn bind_primary<A: Action + Clone>(
@@ -74,7 +87,7 @@ pub fn bind_primary<A: Action + Clone>(
     context: Option<&str>,
 ) -> [KeyBinding; 2] {
     [
-        KeyBinding::new(&format!("secondary-{rest}"), action.clone(), context),
-        KeyBinding::new(&format!("ctrl-{rest}"), action, context),
+        KeyBinding::new(intern_key(&format!("secondary-{rest}")), action.clone(), context),
+        KeyBinding::new(intern_key(&format!("ctrl-{rest}")), action, context),
     ]
 }

@@ -506,13 +506,8 @@ impl ScoreVideoApp {
                                 origin: point(ox + px((dw - idw) * 0.5), oy + px((dh - idh) * 0.5)),
                                 size: size(px(idw), px(idh)),
                             };
-                            let _ = window.paint_image(
-                                img_bounds,
-                                Corners::default(),
-                                img.clone(),
-                                0,
-                                false,
-                            );
+                            let _ = window.paint_image(img_bounds,
+img_bounds, Corners::default(), img.clone(), 0, false);
                         };
                         if let Some(p) = wipe_p {
                             if let Some(prev) = &prev_img {

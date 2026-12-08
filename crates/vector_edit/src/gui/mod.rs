@@ -899,7 +899,7 @@ impl VectorEditApp {
         self.rename_target = None;
         self.rename_focus = false;
         self.rename_release = false;
-        self.focus_handle.focus(window);
+        self.focus_handle.focus(window, cx);
         cx.notify();
     }
 
@@ -1970,7 +1970,7 @@ impl Render for VectorEditApp {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         if self.rename_release {
             self.rename_release = false;
-            self.focus_handle.focus(window);
+            self.focus_handle.focus(window, cx);
         }
         self.watch_layer_clip(window, cx);
         let sf = window.scale_factor();
@@ -2164,7 +2164,7 @@ pub fn bind_keys(cx: &mut App) {
 }
 
 pub fn run_gui(initial: Option<PathBuf>) {
-    Application::new().run(move |cx: &mut App| {
+    gpui::application().run(move |cx: &mut App| {
         ui_kit::load_prefs_from_disk();
         apply_bg::text_input::bind_keys(cx);
         bind_keys(cx);
@@ -2190,7 +2190,7 @@ pub fn run_gui(initial: Option<PathBuf>) {
                 app
             },
         )
-        .unwrap();
+        .detach_and_log_err(cx);
     });
 }
 

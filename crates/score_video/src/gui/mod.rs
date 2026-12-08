@@ -493,7 +493,7 @@ impl Render for ScoreVideoApp {
 
 /// 独立运行入口 (仅供该 crate 单独调试): 传入若干图片作为素材池 + 可选音频.
 pub fn run_gui(images: Vec<PathBuf>, audio: Option<PathBuf>) {
-    Application::new().run(move |cx: &mut App| {
+    gpui::application().run(move |cx: &mut App| {
         ui_kit::load_prefs_from_disk();
         bind_keys(cx);
         let bounds = Bounds::centered(None, size(px(1360.), px(860.)), cx);
@@ -553,12 +553,12 @@ pub fn run_gui(images: Vec<PathBuf>, audio: Option<PathBuf>) {
                             Err(e) => app.show_error("导入音频失败", e, cx),
                         }
                     }
-                    app.focus_handle.focus(window);
+                    app.focus_handle.focus(window, cx);
                     app
                 })
             },
         )
-        .unwrap();
+        .detach_and_log_err(cx);
         cx.activate(true);
     });
 }

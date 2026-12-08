@@ -8,7 +8,7 @@ pub mod process;
 pub mod text_input;
 
 pub use keys::{
-    alt_mod, bind_primary, is_primary_mod, primary_alt, primary_mod, primary_shift,
+    alt_mod, bind_primary, intern_key, is_primary_mod, primary_alt, primary_mod, primary_shift,
     wheel_page_delta, with_mod,
 };
 

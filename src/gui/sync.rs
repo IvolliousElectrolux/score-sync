@@ -2100,7 +2100,7 @@ impl ScoreSyncApp {
                 // 回到分块: 定位到当前蒙版组合所在页并选中该组
                 self.restore_crop_from_mask_target(cx);
                 self.scroll_page_tabs_to_index(self.doc.current_page_index);
-                self.focus_handle.focus(window);
+                self.focus_handle.focus(window, cx);
                 self.status = "分块工具".into();
                 self.hint = format!(
                     "拖入/打开图片、PDF 或工程. {}S 保存工程.",
@@ -2114,7 +2114,7 @@ impl ScoreSyncApp {
                 self.mask_tool.update(cx, |m, cx| m.clear_view("", cx));
                 self.sync_mask_image(cx);
                 self.scroll_mask_lists_to_active();
-                self.mask_tool.read(cx).focus_handle_ref().focus(window);
+                self.mask_tool.read(cx).focus_handle_ref().focus(window, cx);
                 self.status = "蒙版工具".into();
                 self.hint = format!(
                     "蒙版编辑当前组合的拼合图. 标签切换组合; {}A 全选蒙版.",
@@ -2128,7 +2128,7 @@ impl ScoreSyncApp {
                 self.mask_tool.update(cx, |m, cx| m.clear_view("", cx));
                 self.sync_mask_image(cx);
                 self.scroll_mask_lists_to_active();
-                self.focus_handle.focus(window);
+                self.focus_handle.focus(window, cx);
                 self.status = "底色".into();
                 self.hint =
                     "左侧预览当前组合, 滚轮切换. 在右侧导入底色图或指定纯色, 然后应用.".into();
@@ -2138,7 +2138,7 @@ impl ScoreSyncApp {
                     .read(cx)
                     .focus_handle_ref()
                     .clone()
-                    .focus(window);
+                    .focus(window, cx);
                 self.status = "视频工具".into();
                 self.hint =
                     "N 插入下一张组合 | W 刷入下一张 | X 交叠下一张 (有选区则按选区, 否则跟播放头 1 秒) | 空格播放/暂停 | ←→ 快退快进 | I/O 标记淡入淡出."

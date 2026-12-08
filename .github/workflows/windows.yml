@@ -34,7 +34,7 @@ jobs:
       # 工作区 crate 一起缓存, 源码没变时不再重编本体.
       - uses: Swatinem/rust-cache@v2
         with:
-          shared-key: windows-x64
+          shared-key: windows-x64-gpui13
           cache-on-failure: "true"
           cache-workspace-crates: "true"
 
@@ -270,7 +270,7 @@ jobs:
         if: success()
         env:
           GH_TOKEN: ${{ github.token }}
-          CACHE_PREFIX: v0-rust-windows-x64-
+          CACHE_PREFIX: v0-rust-windows-x64-gpui13-
         shell: bash
         run: |
           set +e

@@ -656,13 +656,8 @@ impl MaskToolApp {
                                                 origin: bounds.origin,
                                                 size: bounds.size,
                                             };
-                                            let _ = window.paint_image(
-                                                b,
-                                                Corners::default(),
-                                                img.clone(),
-                                                0,
-                                                false,
-                                            );
+                                            let _ = window.paint_image(b,
+b, Corners::default(), img.clone(), 0, false);
                                         }
                                         let mx = bounds.origin.x
                                             + px(picker_s * f32::from(bounds.size.width));
@@ -737,13 +732,8 @@ impl MaskToolApp {
                                                 origin: bounds.origin,
                                                 size: bounds.size,
                                             };
-                                            let _ = window.paint_image(
-                                                b,
-                                                Corners::default(),
-                                                img.clone(),
-                                                0,
-                                                false,
-                                            );
+                                            let _ = window.paint_image(b,
+b, Corners::default(), img.clone(), 0, false);
                                         }
                                         let hy = bounds.origin.y
                                             + px((picker_h / 360.0).clamp(0.0, 1.0)

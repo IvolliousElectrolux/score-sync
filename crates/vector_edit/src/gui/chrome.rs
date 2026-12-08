@@ -117,7 +117,7 @@ impl VectorEditApp {
             .on_mouse_up(
                 MouseButton::Left,
                 cx.listener(move |this, _, window, cx| {
-                    this.focus_handle.focus(window);
+                    this.focus_handle.focus(window, cx);
                     this.set_mode(mode, window, cx);
                 }),
             )
@@ -146,7 +146,7 @@ impl VectorEditApp {
             .on_mouse_up(
                 MouseButton::Left,
                 cx.listener(move |this, _, window, cx| {
-                    this.focus_handle.focus(window);
+                    this.focus_handle.focus(window, cx);
                     f(this, cx);
                 }),
             )
@@ -1244,7 +1244,7 @@ impl VectorEditApp {
                                     return;
                                 }
                                 let handle = this.rename_input.read(cx).focus_handle(cx);
-                                handle.focus(window);
+                                handle.focus(window, cx);
                                 this.rename_input.update(cx, |input, _| {
                                     let _ = input.take_blur_commit();
                                 });

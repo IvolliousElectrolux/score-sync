@@ -145,7 +145,7 @@ impl PhotoEditApp {
             .on_mouse_down(
                 MouseButton::Left,
                 cx.listener(|this, ev, window, cx| {
-                    this.focus_handle.focus(window);
+                    this.focus_handle.focus(window, cx);
                     this.note_canvas_target();
                     this.on_mouse_down(ev, window, cx);
                 }),
@@ -163,7 +163,7 @@ impl PhotoEditApp {
             .on_mouse_down(
                 MouseButton::Middle,
                 cx.listener(|this, ev: &MouseDownEvent, window, cx| {
-                    this.focus_handle.focus(window);
+                    this.focus_handle.focus(window, cx);
                     this.drag = Some(DragKind::Pan {
                         last_x: f32::from(ev.position.x),
                         last_y: f32::from(ev.position.y),
@@ -285,6 +285,7 @@ impl PhotoEditApp {
                             if let Some(xf) = xf {
                                 let _ = window.paint_image_transformed(
                                     b,
+                                    b,
                                     Corners::default(),
                                     tex,
                                     0,
@@ -292,7 +293,8 @@ impl PhotoEditApp {
                                     *xf,
                                 );
                             } else {
-                                let _ = window.paint_image(b, Corners::default(), tex, 0, false);
+                                let _ = window.paint_image(b,
+b, Corners::default(), tex, 0, false);
                             }
                         };
                         let ox0 = f32::from(bounds.origin.x);

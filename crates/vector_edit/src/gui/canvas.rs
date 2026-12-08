@@ -133,13 +133,8 @@ impl VectorEditApp {
                                 xform.doc_bounds(bounds, *x, *y, *w, *h),
                                 device_scale,
                             );
-                            let _ = window.paint_image(
-                                b,
-                                gpui::Corners::default(),
-                                tex.clone(),
-                                0,
-                                false,
-                            );
+                            let _ = window.paint_image(b,
+b, gpui::Corners::default(), tex.clone(), 0, false);
                         }
                         if let Some((nw, nh, sx, sy)) = ghost {
                             paint_rect_outline(
@@ -155,13 +150,8 @@ impl VectorEditApp {
                                 xform.doc_bounds(bounds, *x, *y, *w, *h),
                                 device_scale,
                             );
-                            let _ = window.paint_image(
-                                b,
-                                gpui::Corners::default(),
-                                tex.clone(),
-                                0,
-                                false,
-                            );
+                            let _ = window.paint_image(b,
+b, gpui::Corners::default(), tex.clone(), 0, false);
                         }
                         if mode == ToolMode::Canvas && ghost.is_none() {
                             paint_rect_outline(
@@ -581,7 +571,7 @@ impl VectorEditApp {
     }
 
     fn on_middle(&mut self, ev: &MouseDownEvent, window: &mut Window, cx: &mut Context<Self>) {
-        self.focus_handle.focus(window);
+        self.focus_handle.focus(window, cx);
         self.shift_down = ev.modifiers.shift;
         self.alt_down = ev.modifiers.alt;
         self.ctrl_down = apply_bg::is_primary_mod(&ev.modifiers);
@@ -595,7 +585,7 @@ impl VectorEditApp {
     }
 
     fn on_down(&mut self, ev: &MouseDownEvent, window: &mut Window, cx: &mut Context<Self>) {
-        self.focus_handle.focus(window);
+        self.focus_handle.focus(window, cx);
         self.note_canvas_target();
         self.outline_menu = None;
         self.shift_down = ev.modifiers.shift;

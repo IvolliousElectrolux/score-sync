@@ -223,7 +223,7 @@ impl ScoreSyncApp {
         } else {
             self.photo_edit.read(cx).focus_handle_ref().clone()
         };
-        focus.focus(window);
+        focus.focus(window, cx);
         self.status = "正在打开修图…".into();
         self.hint = self.status.clone();
         cx.notify();
@@ -288,7 +288,7 @@ impl ScoreSyncApp {
                 p.focus_handle_ref().clone()
             })
         };
-        handle.focus(window);
+        handle.focus(window, cx);
     }
 
     fn show_block_photo(
@@ -552,7 +552,7 @@ impl ScoreSyncApp {
             .read(cx)
             .focus_handle_ref()
             .clone()
-            .focus(window);
+            .focus(window, cx);
         self.status = format!("底色修图 {w}×{h}").into();
         self.hint = self.status.clone();
         cx.notify();
@@ -742,7 +742,7 @@ impl ScoreSyncApp {
             .read(cx)
             .focus_handle_ref()
             .clone()
-            .focus(window);
+            .focus(window, cx);
         self.status = "已应用修图".into();
         cx.notify();
     }
@@ -817,7 +817,7 @@ impl ScoreSyncApp {
                     .read(cx)
                     .focus_handle_ref()
                     .clone()
-                    .focus(window);
+                    .focus(window, cx);
                 self.status = "已还原到这块的初始状态".into();
                 self.hint = self.status.clone();
             }
@@ -828,7 +828,7 @@ impl ScoreSyncApp {
                     .read(cx)
                     .focus_handle_ref()
                     .clone()
-                    .focus(window);
+                    .focus(window, cx);
             }
         }
         cx.notify();
@@ -978,7 +978,7 @@ impl ScoreSyncApp {
             .read(cx)
             .focus_handle_ref()
             .clone()
-            .focus(window);
+            .focus(window, cx);
         self.status = "已应用修图".into();
         cx.notify();
     }

@@ -238,7 +238,7 @@ impl TextInput {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        self.focus_handle.focus(window);
+        self.focus_handle.focus(window, cx);
         self.focus_commit_pending = true;
         self.is_selecting = true;
 

@@ -43,7 +43,7 @@ jobs:
 
       - uses: Swatinem/rust-cache@v2
         with:
-          shared-key: macos-${{ matrix.asset }}
+          shared-key: macos-gpui13-${{ matrix.asset }}
           cache-on-failure: "true"
           cache-workspace-crates: "true"
 
@@ -298,7 +298,7 @@ jobs:
         if: success()
         env:
           GH_TOKEN: ${{ github.token }}
-          CACHE_PREFIX: v0-rust-macos-${{ matrix.asset }}-
+          CACHE_PREFIX: v0-rust-macos-gpui13-${{ matrix.asset }}-
         shell: bash
         run: |
           set +e

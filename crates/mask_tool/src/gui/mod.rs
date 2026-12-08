@@ -29,6 +29,18 @@ pub use guides::GuideHostCmd;
 pub(crate) use lod::PieceDetail;
 pub(crate) use types::*;
 
+/// 物理左键是否还按着. 非 Windows 对不上按键时返回 true, 避免把拖动误判成已经松开.
+pub(crate) fn left_button_is_down() -> bool {
+    #[cfg(windows)]
+    {
+        gpui_windows::left_button_is_down()
+    }
+    #[cfg(not(windows))]
+    {
+        true
+    }
+}
+
 fn gpu_tex_bytes(img: &RenderImage) -> u64 {
     let sz = img.size(0);
     let w = (sz.width.0 as i32).max(0) as u64;
@@ -737,7 +749,7 @@ impl Render for MaskToolApp {
 }
 
 pub fn run_gui(initial: Option<PathBuf>) {
-    Application::new().run(move |cx: &mut App| {
+    gpui::application().run(move |cx: &mut App| {
         ui_kit::load_prefs_from_disk();
         cx.bind_keys([
             KeyBinding::new("e", ExportImage, Some("MaskTool")),
@@ -768,12 +780,12 @@ pub fn run_gui(initial: Option<PathBuf>) {
             move |window, cx| {
                 cx.new(|cx| {
                     let app = MaskToolApp::new(cx, initial.clone());
-                    app.focus_handle.focus(window);
+                    app.focus_handle.focus(window, cx);
                     app
                 })
             },
         )
-        .unwrap();
+        .detach_and_log_err(cx);
         cx.activate(true);
     });
 }

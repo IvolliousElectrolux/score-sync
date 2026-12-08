@@ -12,7 +12,7 @@ permissions:
 jobs:
   check:
     runs-on: windows-2025
-    timeout-minutes: 60
+    timeout-minutes: 90
     steps:
       - uses: actions/checkout@v5
 
@@ -22,13 +22,35 @@ jobs:
 
       - uses: Swatinem/rust-cache@v2
         with:
-          shared-key: windows-check
+          shared-key: windows-gpui13
           cache-on-failure: "true"
           cache-workspace-crates: "true"
 
       - name: Format
         continue-on-error: true
         run: cargo fmt --all -- --check
+
+      - name: Check each crate
+        shell: pwsh
+        run: |
+          $failed = $false
+          foreach ($p in @("ui_kit", "apply_bg", "mask_tool", "photo_edit", "vector_edit", "score_video", "score_sync")) {
+            Write-Host "=== check $p ==="
+            cargo check -p $p --message-format short --all-targets
+            if ($LASTEXITCODE -ne 0) { $failed = $true }
+          }
+          Write-Host "=== test left-button latch ==="
+          cargo test -p gpui-pre-windows --lib score_sync_button_tests -- --nocapture
+          if ($LASTEXITCODE -ne 0) { $failed = $true }
+          if ($failed) { exit 1 }
+
+      - name: Save Cargo.lock
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: cargo-lock
+          path: Cargo.lock
+          if-no-files-found: warn
 
       - name: Test libraries
         run: cargo test --workspace --lib
@@ -47,7 +69,7 @@ jobs:
         if: success()
         env:
           GH_TOKEN: ${{ github.token }}
-          CACHE_PREFIX: v0-rust-windows-check-
+          CACHE_PREFIX: v0-rust-windows-gpui13-
         shell: bash
         run: |
           set +e

@@ -714,13 +714,8 @@ impl ScoreSyncApp {
                                         origin: point(ox, oy),
                                         size: size(px(dw), px(dh)),
                                     };
-                                    let _ = window.paint_image(
-                                        img_bounds,
-                                        gpui::Corners::default(),
-                                        img.clone(),
-                                        0,
-                                        false,
-                                    );
+                                    let _ = window.paint_image(img_bounds,
+img_bounds, gpui::Corners::default(), img.clone(), 0, false);
                                 },
                             )
                             .size_full(),
@@ -1334,13 +1329,8 @@ impl ScoreSyncApp {
                                         origin: point(ox, oy),
                                         size: size(px(dw), px(dh)),
                                     };
-                                    let _ = window.paint_image(
-                                        img_bounds,
-                                        gpui::Corners::default(),
-                                        img.clone(),
-                                        0,
-                                        false,
-                                    );
+                                    let _ = window.paint_image(img_bounds,
+img_bounds, gpui::Corners::default(), img.clone(), 0, false);
                                 },
                             )
                             .size_full()

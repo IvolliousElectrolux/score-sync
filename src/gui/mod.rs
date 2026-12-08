@@ -1501,7 +1501,7 @@ impl gpui::AssetSource for HeaderIcons {
 
 pub fn run_gui(initial: Vec<PathBuf>) {
     let (open_tx, open_rx) = async_channel::unbounded::<Vec<PathBuf>>();
-    let app = Application::new().with_assets(HeaderIcons);
+    let app = gpui::application().with_assets(HeaderIcons);
     app.on_open_urls(move |urls| {
         let paths = urls
             .iter()
@@ -1549,7 +1549,7 @@ fn open_main_window(
         move |window, cx| {
             let entity = cx.new(|cx| {
                 let app = ScoreSyncApp::new(cx, initial.clone());
-                app.focus_handle.focus(window);
+                app.focus_handle.focus(window, cx);
                 app
             });
             entity.update(cx, |app, cx| {
@@ -1579,7 +1579,7 @@ fn open_main_window(
             entity
         },
     )
-    .unwrap();
+    .detach_and_log_err(cx);
 }
 
 /// 标题栏保存中指示: 圆圈拖尾转圈 (非盲文点阵).

@@ -811,7 +811,7 @@ impl Render for ApplyBgApp {
 }
 
 pub fn run_gui() {
-    Application::new().run(|cx: &mut App| {
+    gpui::application().run(|cx: &mut App| {
         ui_kit::load_prefs_from_disk();
         text_input::bind_keys(cx);
         let bounds = Bounds::centered(None, size(px(820.), px(430.)), cx);
@@ -826,7 +826,7 @@ pub fn run_gui() {
             },
             |_window, cx| cx.new(ApplyBgApp::new),
         )
-        .unwrap();
+        .detach_and_log_err(cx);
         cx.activate(true);
     });
 }

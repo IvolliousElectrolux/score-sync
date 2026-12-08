@@ -358,7 +358,7 @@ pub(crate) fn valid_logical(key: &str) -> bool {
     } else {
         key.to_string()
     };
-    match Keystroke::parse(&expanded) {
+    match Keystroke::parse_with_os(&expanded, gpui::OperatingSystem::Windows) {
         Ok(stroke) => known_key(&stroke.key),
         Err(_) => false,
     }
@@ -920,7 +920,7 @@ fn push<A: Action + Clone>(out: &mut Vec<KeyBinding>, logical: &str, action: A, 
     if let Some(rest) = logical.strip_prefix("primary-") {
         out.extend(apply_bg::bind_primary(rest, action, ctx));
     } else {
-        out.push(KeyBinding::new(logical, action, ctx));
+        out.push(KeyBinding::new(apply_bg::intern_key(logical), action, ctx));
     }
 }
 

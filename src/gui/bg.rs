@@ -1234,7 +1234,7 @@ impl ScoreSyncApp {
                                         image_on,
                                         can_image,
                                         |this, window, cx| {
-                                            this.focus_handle.focus(window);
+                                            this.focus_handle.focus(window, cx);
                                             this.toggle_project_bg(cx);
                                         },
                                         cx,
@@ -1271,7 +1271,7 @@ impl ScoreSyncApp {
                                         false,
                                         can_image,
                                         |this, window, cx| {
-                                            this.focus_handle.focus(window);
+                                            this.focus_handle.focus(window, cx);
                                             this.use_bg_size_as_target(cx);
                                         },
                                         cx,
@@ -1282,7 +1282,7 @@ impl ScoreSyncApp {
                                         false,
                                         can_image,
                                         |this, window, cx| {
-                                            this.focus_handle.focus(window);
+                                            this.focus_handle.focus(window, cx);
                                             this.stretch_bg_to_cover(cx);
                                         },
                                         cx,
@@ -1353,7 +1353,7 @@ impl ScoreSyncApp {
                                         solid_on,
                                         true,
                                         |this, window, cx| {
-                                            this.focus_handle.focus(window);
+                                            this.focus_handle.focus(window, cx);
                                             this.toggle_solid_project_bg(cx);
                                         },
                                         cx,
@@ -1587,16 +1587,14 @@ impl ScoreSyncApp {
                                     },
                                     move |bounds, _, window, _| {
                                         if let Some(ref img) = sb_img {
-                                            let _ = window.paint_image(
-                                                Bounds {
+                                            let _ = window.paint_image(Bounds {
                                                     origin: bounds.origin,
                                                     size: bounds.size,
                                                 },
-                                                gpui::Corners::default(),
-                                                img.clone(),
-                                                0,
-                                                false,
-                                            );
+Bounds {
+                                                    origin: bounds.origin,
+                                                    size: bounds.size,
+                                                }, gpui::Corners::default(), img.clone(), 0, false);
                                         }
                                         let mx = bounds.origin.x
                                             + px(picker_s * f32::from(bounds.size.width));
@@ -1676,16 +1674,14 @@ impl ScoreSyncApp {
                                     },
                                     move |bounds, _, window, _| {
                                         if let Some(ref img) = hue_img {
-                                            let _ = window.paint_image(
-                                                Bounds {
+                                            let _ = window.paint_image(Bounds {
                                                     origin: bounds.origin,
                                                     size: bounds.size,
                                                 },
-                                                gpui::Corners::default(),
-                                                img.clone(),
-                                                0,
-                                                false,
-                                            );
+Bounds {
+                                                    origin: bounds.origin,
+                                                    size: bounds.size,
+                                                }, gpui::Corners::default(), img.clone(), 0, false);
                                         }
                                         let hy = bounds.origin.y
                                             + px((picker_h / 360.0).clamp(0.0, 1.0)
@@ -1853,16 +1849,14 @@ impl ScoreSyncApp {
                 let dh = ih * fit;
                 let ox = bounds.origin.x + px((vw - dw) * 0.5);
                 let oy = bounds.origin.y + px((vh - dh) * 0.5);
-                let _ = window.paint_image(
-                    Bounds {
+                let _ = window.paint_image(Bounds {
                         origin: point(ox, oy),
                         size: size(px(dw), px(dh)),
                     },
-                    gpui::Corners::default(),
-                    img.clone(),
-                    0,
-                    false,
-                );
+Bounds {
+                        origin: point(ox, oy),
+                        size: size(px(dw), px(dh)),
+                    }, gpui::Corners::default(), img.clone(), 0, false);
             },
         );
 

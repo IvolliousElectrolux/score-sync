@@ -433,7 +433,7 @@ impl ScoreSyncApp {
             menu: None,
             row_stride: None,
         });
-        self.focus_handle.focus(window);
+        self.focus_handle.focus(window, cx);
         self.status = format!(
             "组织页面: 拖动排序, {}点击多选 / Shift 连选, 悬停页间可选节, {}C 复制, {}V 粘贴, Delete 删除.",
             apply_bg::primary_mod(),
@@ -1161,13 +1161,8 @@ impl ScoreSyncApp {
                                             origin: point(ox, oy),
                                             size: size(px(dw), px(dh)),
                                         };
-                                        let _ = window.paint_image(
-                                            img_bounds,
-                                            gpui::Corners::default(),
-                                            img.clone(),
-                                            0,
-                                            false,
-                                        );
+                                        let _ = window.paint_image(img_bounds,
+img_bounds, gpui::Corners::default(), img.clone(), 0, false);
                                     },
                                 )
                                 .size_full(),
@@ -2069,13 +2064,8 @@ impl ScoreSyncApp {
                                     origin: point(ox, oy),
                                     size: size(px(dw), px(dh)),
                                 };
-                                let _ = window.paint_image(
-                                    img_bounds,
-                                    gpui::Corners::default(),
-                                    img.clone(),
-                                    0,
-                                    false,
-                                );
+                                let _ = window.paint_image(img_bounds,
+img_bounds, gpui::Corners::default(), img.clone(), 0, false);
                             },
                         )
                         .size_full()

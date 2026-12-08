@@ -384,7 +384,7 @@ impl MaskToolApp {
         if !self.tracks_pointer_outside_view() {
             return false;
         }
-        if !gpui::left_button_is_down() {
+        if !super::left_button_is_down() {
             self.release_block_drag(x, y, cx);
             return true;
         }
@@ -881,7 +881,7 @@ impl MaskToolApp {
     /// 物理左键已经起来, 但拖动状态还在. 用当前指针位置结束.
     /// 渲染途中调用也安全: 这一帧会按松开后的状态画.
     fn drop_stale_drag(&mut self, position: Point<Pixels>, cx: &mut Context<Self>) -> bool {
-        if !drag_is_stale(self.drag.is_some(), gpui::left_button_is_down()) {
+        if !drag_is_stale(self.drag.is_some(), super::left_button_is_down()) {
             return false;
         }
         trace_mouse_app("stale drag: physical button is up");
@@ -1432,13 +1432,8 @@ impl MaskToolApp {
                                 spread_paint,
                             );
                         } else if let Some(ref img) = render {
-                            let _ = window.paint_image(
-                                img_bounds,
-                                Corners::default(),
-                                img.clone(),
-                                0,
-                                false,
-                            );
+                            let _ = window.paint_image(img_bounds,
+img_bounds, Corners::default(), img.clone(), 0, false);
                             for d in view_detail.iter().filter(|d| d.region_id.is_empty()) {
                                 let db = Bounds {
                                     origin: point(
@@ -1451,13 +1446,8 @@ impl MaskToolApp {
                                     ),
                                 };
                                 let db = snap_device_bounds(db, device_scale);
-                                let _ = window.paint_image(
-                                    db,
-                                    Corners::default(),
-                                    d.tex.clone(),
-                                    0,
-                                    false,
-                                );
+                                let _ = window.paint_image(db,
+db, Corners::default(), d.tex.clone(), 0, false);
                             }
                         }
 
@@ -1932,13 +1922,8 @@ fn paint_live_block_tiles(
                 } else {
                     // 贴图已是目标页裁切, 铺满预览画布; 不再用完整底色的
                     // bg_left/bg_top 做原点平移 (那会把已裁画布再错位一次).
-                    let _ = window.paint_image(
-                        img_bounds,
-                        Corners::default(),
-                        bg.image.clone(),
-                        0,
-                        false,
-                    );
+                    let _ = window.paint_image(img_bounds,
+img_bounds, Corners::default(), bg.image.clone(), 0, false);
                 }
             }
         } else if !tiles.iter().any(|t| t.transparent_edges) {
@@ -2015,16 +2000,10 @@ fn paint_live_block_tiles(
                         canvas_s(content_h as f32),
                     );
                     window.with_content_mask(Some(ContentMask { bounds: clip }), |window| {
-                        let _ = window.paint_image(
-                            piece_bounds,
-                            Corners::default(),
-                            tile.image.clone(),
-                            0,
-                            false,
-                        );
+                        let _ = window.paint_image(piece_bounds,
+piece_bounds, Corners::default(), tile.image.clone(), 0, false);
                         for d in details.iter().filter(|d| d.region_id == tile.region_id) {
-                            let _ = window.paint_image(
-                                snap_device_bounds(
+                            let _ = window.paint_image(snap_device_bounds(
                                     img_rect(
                                         origin_x + d.x as f32 * cs,
                                         origin_y + d.y as f32 * cs,
@@ -2033,11 +2012,15 @@ fn paint_live_block_tiles(
                                     ),
                                     device_scale,
                                 ),
-                                Corners::default(),
-                                d.tex.clone(),
-                                0,
-                                false,
-                            );
+snap_device_bounds(
+                                    img_rect(
+                                        origin_x + d.x as f32 * cs,
+                                        origin_y + d.y as f32 * cs,
+                                        d.w as f32 * cs,
+                                        d.h as f32 * cs,
+                                    ),
+                                    device_scale,
+                                ), Corners::default(), d.tex.clone(), 0, false);
                         }
                     });
                 }
@@ -2115,16 +2098,10 @@ fn paint_live_block_tiles(
                     canvas_s(content_h as f32),
                 );
                 window.with_content_mask(Some(ContentMask { bounds: clip }), |window| {
-                    let _ = window.paint_image(
-                        piece_bounds,
-                        Corners::default(),
-                        tile.image.clone(),
-                        0,
-                        false,
-                    );
+                    let _ = window.paint_image(piece_bounds,
+piece_bounds, Corners::default(), tile.image.clone(), 0, false);
                     for d in details.iter().filter(|d| d.region_id == tile.region_id) {
-                        let _ = window.paint_image(
-                            snap_device_bounds(
+                        let _ = window.paint_image(snap_device_bounds(
                                 img_rect(
                                     hx_block + d.x as f32 * cs,
                                     piece_origin_y + d.y as f32 * cs,
@@ -2133,11 +2110,15 @@ fn paint_live_block_tiles(
                                 ),
                                 device_scale,
                             ),
-                            Corners::default(),
-                            d.tex.clone(),
-                            0,
-                            false,
-                        );
+snap_device_bounds(
+                                img_rect(
+                                    hx_block + d.x as f32 * cs,
+                                    piece_origin_y + d.y as f32 * cs,
+                                    d.w as f32 * cs,
+                                    d.h as f32 * cs,
+                                ),
+                                device_scale,
+                            ), Corners::default(), d.tex.clone(), 0, false);
                     }
                 });
             }

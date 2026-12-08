@@ -341,7 +341,7 @@ impl ScoreSyncApp {
             input.select_all_text(cx);
         });
         self.region_y_edit = Some(rid);
-        self.edit_y_input.focus_handle(cx).focus(window);
+        self.edit_y_input.focus_handle(cx).focus(window, cx);
         cx.notify();
     }
 
@@ -367,7 +367,7 @@ impl ScoreSyncApp {
             input.select_all_text(cx);
         });
         self.param_edit = Some(kind);
-        self.param_input.focus_handle(cx).focus(window);
+        self.param_input.focus_handle(cx).focus(window, cx);
         cx.notify();
     }
 
@@ -384,7 +384,7 @@ impl ScoreSyncApp {
             }
         }
         self.param_edit = None;
-        self.focus_handle.focus(window);
+        self.focus_handle.focus(window, cx);
         cx.notify();
     }
 
@@ -393,7 +393,7 @@ impl ScoreSyncApp {
             return;
         }
         self.param_edit = None;
-        self.focus_handle.focus(window);
+        self.focus_handle.focus(window, cx);
         cx.notify();
     }
 
@@ -407,7 +407,7 @@ impl ScoreSyncApp {
             .replace(' ', "")
             .replace(',', "-")
             .replace('–', "-");
-        self.focus_handle.focus(window);
+        self.focus_handle.focus(window, cx);
         if !text.contains('-') {
             self.status = "y 范围需为 y0-y1, 例如 94-371".into();
             cx.notify();
@@ -446,7 +446,7 @@ impl ScoreSyncApp {
             return;
         }
         self.region_y_edit = None;
-        self.focus_handle.focus(window);
+        self.focus_handle.focus(window, cx);
         cx.notify();
     }
 }

@@ -1437,7 +1437,7 @@ pub fn bind_embedded_keys(cx: &mut App) {
 }
 
 pub fn run_gui(initial: Option<PathBuf>) {
-    Application::new().run(move |cx: &mut App| {
+    gpui::application().run(move |cx: &mut App| {
         ui_kit::load_prefs_from_disk();
         apply_bg::text_input::bind_keys(cx);
         bind_keys(cx);
@@ -1458,12 +1458,12 @@ pub fn run_gui(initial: Option<PathBuf>) {
                     if let Some(p) = initial.clone() {
                         app.load_image(p, cx);
                     }
-                    app.focus_handle.focus(window);
+                    app.focus_handle.focus(window, cx);
                     app
                 })
             },
         )
-        .unwrap();
+        .detach_and_log_err(cx);
         cx.activate(true);
     });
 }
