@@ -516,7 +516,7 @@ impl ScoreSyncApp {
             .clone()
             .or_else(|| self.doc.active_group_id.clone());
         let handle = &self.mask_tab_scroll;
-        let max_x = f32::from(handle.max_offset().width);
+        let max_x = f32::from(handle.max_offset().x);
         let bounds = handle.bounds();
         let track_w = f32::from(bounds.size.width).max(1.0);
         let show_h = max_x > 1.0 && track_w > 1.0;
@@ -626,7 +626,7 @@ impl ScoreSyncApp {
                             let handle = this.tab_hscroll_handle();
                             let b = handle.bounds();
                             let tw = f32::from(b.size.width).max(1.0);
-                            let max = f32::from(handle.max_offset().width);
+                            let max = f32::from(handle.max_offset().x);
                             if max <= 0.5 {
                                 return;
                             }
@@ -657,7 +657,7 @@ impl ScoreSyncApp {
                                     let handle = this.tab_hscroll_handle();
                                     let b = handle.bounds();
                                     let tw = f32::from(b.size.width).max(1.0);
-                                    let max = f32::from(handle.max_offset().width);
+                                    let max = f32::from(handle.max_offset().x);
                                     let thumb = if max > 0.5 {
                                         ((tw * tw) / (tw + max)).clamp(24.0, tw)
                                     } else {
@@ -689,7 +689,7 @@ impl ScoreSyncApp {
         let (start, end) = self.visible_tab_range();
         let tabs = self.tab_infos();
         let handle = &self.tab_scroll;
-        let max_x = f32::from(handle.max_offset().width);
+        let max_x = f32::from(handle.max_offset().x);
         let bounds = handle.bounds();
         let track_w = f32::from(bounds.size.width).max(1.0);
         let show_h = max_x > 1.0 && track_w > 1.0;
@@ -987,7 +987,7 @@ impl ScoreSyncApp {
                             let handle = this.tab_scroll.clone();
                             let b = handle.bounds();
                             let tw = f32::from(b.size.width).max(1.0);
-                            let max = f32::from(handle.max_offset().width);
+                            let max = f32::from(handle.max_offset().x);
                             if max <= 0.5 {
                                 return;
                             }
@@ -1017,7 +1017,7 @@ impl ScoreSyncApp {
                                     let handle = this.tab_scroll.clone();
                                     let b = handle.bounds();
                                     let tw = f32::from(b.size.width).max(1.0);
-                                    let max = f32::from(handle.max_offset().width);
+                                    let max = f32::from(handle.max_offset().x);
                                     let thumb = if max > 0.5 {
                                         ((tw * tw) / (tw + max)).clamp(24.0, tw)
                                     } else {

@@ -524,7 +524,17 @@ pub(crate) fn logical_from(ks: &Keystroke) -> Option<String> {
         return None;
     }
     let mut parts = Vec::new();
-    if ks.modifiers.secondary() {
+    let secondary = {
+        #[cfg(target_os = "macos")]
+        {
+            ks.modifiers.platform
+        }
+        #[cfg(not(target_os = "macos"))]
+        {
+            ks.modifiers.control
+        }
+    };
+    if secondary {
         parts.push("primary");
     } else if ks.modifiers.control {
         parts.push("ctrl");

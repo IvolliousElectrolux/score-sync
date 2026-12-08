@@ -2114,7 +2114,8 @@ impl ScoreSyncApp {
                 self.mask_tool.update(cx, |m, cx| m.clear_view("", cx));
                 self.sync_mask_image(cx);
                 self.scroll_mask_lists_to_active();
-                self.mask_tool.read(cx).focus_handle_ref().focus(window, cx);
+                let handle = self.mask_tool.read(cx).focus_handle_ref().clone();
+                handle.focus(window, cx);
                 self.status = "蒙版工具".into();
                 self.hint = format!(
                     "蒙版编辑当前组合的拼合图. 标签切换组合; {}A 全选蒙版.",

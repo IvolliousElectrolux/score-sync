@@ -921,7 +921,7 @@ impl ScoreSyncApp {
     fn begin_key_search(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         self.end_shortcut_capture(cx);
         self.settings_key_record = true;
-        window.blur();
+        window.blur(cx);
         let entity = cx.entity().clone();
         self.capture_sub = Some(cx.intercept_keystrokes(move |event, _, app| {
             let keystroke = event.keystroke.clone();

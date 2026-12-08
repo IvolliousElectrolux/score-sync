@@ -173,7 +173,7 @@ impl ScoreSyncApp {
             Some(DragKind::TabHScroll { grab }) => {
                 let handle = self.tab_hscroll_handle();
                 let b = handle.bounds();
-                let max = f32::from(handle.max_offset().width);
+                let max = f32::from(handle.max_offset().x);
                 if max > 0.5 {
                     let tw = f32::from(b.size.width).max(1.0);
                     let thumb = ((tw * tw) / (tw + max)).clamp(24.0, tw);

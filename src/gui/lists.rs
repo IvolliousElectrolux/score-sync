@@ -584,7 +584,7 @@ impl ScoreSyncApp {
             let ox = handle.offset().x;
             handle.set_offset(point(ox, px(-frac * max_y)));
         } else {
-            let max_x = f32::from(handle.max_offset().width);
+            let max_x = f32::from(handle.max_offset().x);
             if max_x <= 0.5 {
                 return;
             }
@@ -723,7 +723,7 @@ impl ScoreSyncApp {
         cx: &mut Context<Self>,
     ) -> Stateful<gpui::Div> {
         let max_y = f32::from(handle.max_offset().y);
-        let max_x = f32::from(handle.max_offset().width);
+        let max_x = f32::from(handle.max_offset().x);
         let bounds = handle.bounds();
         let track_h = f32::from(bounds.size.height).max(1.0);
         let track_w = f32::from(bounds.size.width).max(1.0);
@@ -871,7 +871,7 @@ impl ScoreSyncApp {
                             let handle = this.scroll_handle(which).clone();
                             let b = handle.bounds();
                             let tw = f32::from(b.size.width).max(1.0);
-                            let max = f32::from(handle.max_offset().width);
+                            let max = f32::from(handle.max_offset().x);
                             if max <= 0.5 {
                                 return;
                             }
@@ -907,7 +907,7 @@ impl ScoreSyncApp {
                                     let handle = this.scroll_handle(which).clone();
                                     let b = handle.bounds();
                                     let tw = f32::from(b.size.width).max(1.0);
-                                    let max = f32::from(handle.max_offset().width);
+                                    let max = f32::from(handle.max_offset().x);
                                     let thumb = if max > 0.5 {
                                         ((tw * tw) / (tw + max)).clamp(24.0, tw)
                                     } else {
