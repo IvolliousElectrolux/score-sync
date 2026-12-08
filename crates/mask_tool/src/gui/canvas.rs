@@ -1264,22 +1264,20 @@ impl MaskToolApp {
                                 if phase != DispatchPhase::Capture {
                                     return;
                                 }
-                                move_entity
-                                    .update(cx, |this, cx| {
-                                        if !this.tracks_pointer_outside_view() {
-                                            return;
-                                        }
-                                        if !ev.dragging() {
-                                            this.apply_mouse_up_at(ev.position, cx);
-                                            return;
-                                        }
-                                        let x = f32::from(ev.position.x);
-                                        let y = f32::from(ev.position.y);
-                                        if !this.pointer_in_view(x, y) {
-                                            this.apply_mouse_move_at(ev.position, cx);
-                                        }
-                                    })
-                                    .ok();
+                                move_entity.update(cx, |this, cx| {
+                                    if !this.tracks_pointer_outside_view() {
+                                        return;
+                                    }
+                                    if !ev.dragging() {
+                                        this.apply_mouse_up_at(ev.position, cx);
+                                        return;
+                                    }
+                                    let x = f32::from(ev.position.x);
+                                    let y = f32::from(ev.position.y);
+                                    if !this.pointer_in_view(x, y) {
+                                        this.apply_mouse_move_at(ev.position, cx);
+                                    }
+                                });
                             });
                             let up_entity = track_entity.clone();
                             window.on_mouse_event(move |ev: &MouseUpEvent, phase, _, cx| {
@@ -1288,13 +1286,11 @@ impl MaskToolApp {
                                 {
                                     return;
                                 }
-                                up_entity
-                                    .update(cx, |this, cx| {
-                                        if this.tracks_pointer_outside_view() {
-                                            this.apply_mouse_up_at(ev.position, cx);
-                                        }
-                                    })
-                                    .ok();
+                                up_entity.update(cx, |this, cx| {
+                                    if this.tracks_pointer_outside_view() {
+                                        this.apply_mouse_up_at(ev.position, cx);
+                                    }
+                                });
                             });
                         }
                         let device_scale = window.scale_factor();
