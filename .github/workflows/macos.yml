@@ -96,6 +96,10 @@ jobs:
           rm -rf AppIcon.iconset
           sips -g pixelWidth -g pixelHeight AppIcon.icns
 
+      # rust-toolchain.toml 用 minimal profile, 交叉目标的标准库不会跟着装上.
+      - name: Add Rust target
+        run: rustup target add ${{ matrix.target }}
+
       - name: Build score_sync
         run: cargo build --locked -r -p score_sync --target ${{ matrix.target }}
 
