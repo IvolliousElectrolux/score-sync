@@ -203,7 +203,7 @@ impl MaskToolApp {
             }))
             .on_mouse_up(
                 MouseButton::Left,
-                cx.listener(move |this, ev, window, cx| {
+                cx.listener(move |this, ev: &MouseUpEvent, window, cx| {
                     if this.release_block_drag(
                         f32::from(ev.position.x),
                         f32::from(ev.position.y),
@@ -276,7 +276,7 @@ impl MaskToolApp {
             }))
             .on_mouse_up(
                 MouseButton::Left,
-                cx.listener(move |this, ev, window, cx| {
+                cx.listener(move |this, ev: &MouseUpEvent, window, cx| {
                     if this.release_block_drag(
                         f32::from(ev.position.x),
                         f32::from(ev.position.y),
@@ -292,7 +292,7 @@ impl MaskToolApp {
             )
             .on_mouse_down(
                 MouseButton::Right,
-                cx.listener(move |this, ev, window, cx| {
+                cx.listener(move |this, ev: &MouseDownEvent, window, cx| {
                     cx.stop_propagation();
                     on_right(this, ev, window, cx);
                 }),
@@ -358,7 +358,7 @@ impl MaskToolApp {
             }))
             .on_mouse_up(
                 MouseButton::Left,
-                cx.listener(move |this, ev, window, cx| {
+                cx.listener(move |this, ev: &MouseUpEvent, window, cx| {
                     if this.release_block_drag(
                         f32::from(ev.position.x),
                         f32::from(ev.position.y),
@@ -431,7 +431,7 @@ impl MaskToolApp {
             }))
             .on_mouse_up(
                 MouseButton::Left,
-                cx.listener(move |this, ev, window, cx| {
+                cx.listener(move |this, ev: &MouseUpEvent, window, cx| {
                     if this.release_block_drag(
                         f32::from(ev.position.x),
                         f32::from(ev.position.y),
@@ -447,7 +447,7 @@ impl MaskToolApp {
             )
             .on_mouse_down(
                 MouseButton::Right,
-                cx.listener(move |this, ev, window, cx| {
+                cx.listener(move |this, ev: &MouseDownEvent, window, cx| {
                     cx.stop_propagation();
                     on_right(this, ev, window, cx);
                 }),
