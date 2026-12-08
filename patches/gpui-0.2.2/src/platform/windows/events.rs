@@ -284,24 +284,25 @@ impl WindowsWindowInner {
     fn handle_mouse_move_msg(&self, handle: HWND, lparam: LPARAM, wparam: WPARAM) -> Option<isize> {
         self.start_tracking_mouse(handle, TME_LEAVE);
 
-        let pressed_button = match MODIFIERKEYS_FLAGS(wparam.loword() as u32) {
-            flags if flags.contains(MK_LBUTTON) => Some(MouseButton::Left),
-            flags if flags.contains(MK_RBUTTON) => Some(MouseButton::Right),
-            flags if flags.contains(MK_MBUTTON) => Some(MouseButton::Middle),
-            flags if flags.contains(MK_XBUTTON1) => {
-                Some(MouseButton::Navigate(NavigationDirection::Back))
-            }
-            flags if flags.contains(MK_XBUTTON2) => {
-                Some(MouseButton::Navigate(NavigationDirection::Forward))
-            }
-            _ => None,
+        let flags = MODIFIERKEYS_FLAGS(wparam.loword() as u32);
+        // 拖出窗口后松开, WM_LBUTTONUP 可能丢失, 但这颗 WM_MOUSEMOVE 的
+        // wParam 仍带着 MK_LBUTTON. 必须再问一次按键真实状态.
+        let left_down = resolve_left_button(flags.contains(MK_LBUTTON), physical_left_button_down());
+        let pressed_button = if left_down {
+            Some(MouseButton::Left)
+        } else if flags.contains(MK_RBUTTON) {
+            Some(MouseButton::Right)
+        } else if flags.contains(MK_MBUTTON) {
+            Some(MouseButton::Middle)
+        } else if flags.contains(MK_XBUTTON1) {
+            Some(MouseButton::Navigate(NavigationDirection::Back))
+        } else if flags.contains(MK_XBUTTON2) {
+            Some(MouseButton::Navigate(NavigationDirection::Forward))
+        } else {
+            None
         };
-        // 拖出标题栏后 WM_LBUTTONUP 可能根本不来. 下一颗移动已经没有左键,
-        // 就补一次松开, 否则回到窗口仍会接着拖.
-        let missed_up = missed_button_up_while_captured(
-            self.state.borrow().left_captured,
-            pressed_button == Some(MouseButton::Left),
-        );
+        let missed_up =
+            missed_button_up_while_captured(self.state.borrow().left_captured, left_down);
         if missed_up {
             self.end_left_capture();
             self.dispatch_synthetic_mouse_up(handle, MouseButton::Left);
@@ -1538,8 +1539,18 @@ pub(crate) fn missed_button_up_while_captured(left_captured: bool, left_down: bo
     left_captured && !left_down
 }
 
+/// `WM_MOUSEMOVE` 的 `MK_LBUTTON` 在松开消息丢失后仍可能为真.
+/// 只有消息标志和按键真实状态都按下, 才算左键还按着.
+pub(crate) fn resolve_left_button(message_says_down: bool, physical_down: bool) -> bool {
+    message_says_down && physical_down
+}
+
+fn physical_left_button_down() -> bool {
+    unsafe { GetAsyncKeyState(VK_LBUTTON.0 as i32) < 0 }
+}
+
 fn current_pressed_button() -> Option<MouseButton> {
-    if is_virtual_key_pressed(VK_LBUTTON) {
+    if physical_left_button_down() {
         Some(MouseButton::Left)
     } else if is_virtual_key_pressed(VK_RBUTTON) {
         Some(MouseButton::Right)
@@ -1631,12 +1642,16 @@ fn get_frame_thickness(dpi: u32) -> i32 {
 
 #[cfg(test)]
 mod capture_tests {
-    use super::missed_button_up_while_captured;
+    use super::{missed_button_up_while_captured, resolve_left_button};
 
     #[test]
-    fn move_after_a_lost_release_synthesizes_mouse_up() {
-        assert!(missed_button_up_while_captured(true, false));
-        assert!(!missed_button_up_while_captured(true, true));
+    fn swallowed_release_keeps_mk_lbutton_but_physical_button_is_up() {
+        // 拖出界面后 WM_LBUTTONUP 丢失. 回到窗口的移动消息仍带 MK_LBUTTON,
+        // 按键本身已经起来. 只信消息标志的话会继续拖.
+        let left_down = resolve_left_button(true, false);
+        assert!(!left_down);
+        assert!(missed_button_up_while_captured(true, left_down));
+        assert!(resolve_left_button(true, true));
         assert!(!missed_button_up_while_captured(false, false));
     }
 }
