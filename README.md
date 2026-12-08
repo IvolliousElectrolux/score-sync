@@ -20,7 +20,7 @@
 ## 环境
 
 - Windows / macOS (两边的安装包都由 GitHub Actions 编译; 打 `v*` 标签即可发版, 不必本机编完再上传)
-- Rust stable (`cargo` / `rustc`)
+- Rust 1.100 (`rust-toolchain.toml`). 界面用 gpui-kit 0.13, 底层是 gpui-pre 0.3.16
 - 运行时依赖 pdfium (`pdfium.dll` / `libpdfium.dylib`) 与 ffmpeg
   (`ffmpeg.exe` / `ffmpeg`), 二者都不随源码提交: 优先找程序自身同目录下的那份,
   找不到再退回系统 PATH. 本地开发把它们放进 `vendor/` (已 gitignore) 再拷到
