@@ -99,6 +99,20 @@ pub fn left_button_physically_down() -> bool {
     }
 }
 
+/// 左键是否还应该当成按着.
+/// Windows 上, 钩子已经看到松开之后返回 false, 哪怕消息和 `GetAsyncKeyState` 仍说按着.
+/// 其它平台返回 `true`, 避免把还在进行的拖动误判成已经松开.
+pub fn left_button_is_down() -> bool {
+    #[cfg(target_os = "windows")]
+    {
+        reported_left_button_down()
+    }
+    #[cfg(not(target_os = "windows"))]
+    {
+        true
+    }
+}
+
 /// Returns a background executor for the current platform.
 pub fn background_executor() -> BackgroundExecutor {
     current_platform(true).background_executor()

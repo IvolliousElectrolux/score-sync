@@ -1,5 +1,5 @@
 use std::rc::Rc;
-use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicIsize, AtomicUsize, Ordering};
 
 use ::util::ResultExt;
 use anyhow::Context as _;
@@ -27,6 +27,8 @@ pub(crate) const WM_GPUI_DOCK_MENU_ACTION: u32 = WM_USER + 4;
 pub(crate) const WM_GPUI_FORCE_UPDATE_WINDOW: u32 = WM_USER + 5;
 pub(crate) const WM_GPUI_KEYBOARD_LAYOUT_CHANGED: u32 = WM_USER + 6;
 pub(crate) const WM_GPUI_GPU_DEVICE_LOST: u32 = WM_USER + 7;
+/// 低级钩子看见物理左键松开后投进来. 窗口自己的 `WM_LBUTTONUP` 可能已经被吃掉.
+pub(crate) const WM_GPUI_FORCE_LEFT_UP: u32 = WM_USER + 8;
 
 const SIZE_MOVE_LOOP_TIMER_ID: usize = 1;
 /// 左键 `SetCapture` 期间每 16ms 看一次物理按键. 菜单栏, 标题栏或窗口外
@@ -61,6 +63,7 @@ impl WindowsWindowInner {
                 unsafe {
                     KillTimer(Some(handle), LEFT_WATCH_TIMER_ID).log_err();
                 }
+                uninstall_left_release_hook();
                 self.handle_destroy_msg(handle)
             }
             WM_MOUSEMOVE => self.handle_mouse_move_msg(handle, lparam, wparam),
@@ -118,6 +121,7 @@ impl WindowsWindowInner {
             WM_GPUI_CURSOR_STYLE_CHANGED => self.handle_cursor_changed(lparam),
             WM_GPUI_FORCE_UPDATE_WINDOW => self.draw_window(handle, true),
             WM_GPUI_GPU_DEVICE_LOST => self.handle_device_lost(lparam),
+            WM_GPUI_FORCE_LEFT_UP => self.handle_forced_left_up(handle),
             _ => None,
         };
         if let Some(n) = handled {
@@ -515,6 +519,8 @@ impl WindowsWindowInner {
     }
 
     fn arm_left_watch(&self, handle: HWND) {
+        CAPTURE_HWND.store(handle.0 as isize, Ordering::SeqCst);
+        install_left_release_hook();
         unsafe {
             let ret = SetTimer(Some(handle), LEFT_WATCH_TIMER_ID, 16, None);
             if ret == 0 {
@@ -530,15 +536,31 @@ impl WindowsWindowInner {
         unsafe {
             KillTimer(Some(handle), LEFT_WATCH_TIMER_ID).log_err();
         }
+        if CAPTURE_HWND.load(Ordering::SeqCst) == handle.0 as isize {
+            CAPTURE_HWND.store(0, Ordering::SeqCst);
+        }
+        uninstall_left_release_hook();
     }
 
-    /// 捕获还在, 物理左键已经起来. 补一次松开, 不依赖 `WM_LBUTTONUP`.
+    /// 钩子已经确认松开, 或定时器看到物理按键起来. 补一次松开.
     fn poll_left_button(&self, handle: HWND) {
         let captured = self.state.borrow().left_captured;
-        if !should_force_release(captured, query_left_button_down()) {
+        let down = query_left_button_down() && !left_release_latched();
+        if !should_force_release(captured, down) {
             return;
         }
         trace_mouse("timer: left button up while captured");
+        self.finish_forced_left_up(handle);
+    }
+
+    fn handle_forced_left_up(&self, handle: HWND) -> Option<isize> {
+        trace_mouse("WM_GPUI_FORCE_LEFT_UP");
+        note_left_released();
+        self.finish_forced_left_up(handle);
+        Some(0)
+    }
+
+    fn finish_forced_left_up(&self, handle: HWND) {
         self.end_left_capture(handle);
         self.dispatch_synthetic_mouse_up(handle, MouseButton::Left);
         self.dispatch_buttonless_move(handle);
@@ -1684,6 +1706,60 @@ fn note_left_released() {
 
 pub(crate) fn query_left_button_down() -> bool {
     unsafe { GetAsyncKeyState(VK_LBUTTON.0 as i32) < 0 }
+}
+
+/// 给应用层用. 钩子确认松开之后, 即使 `GetAsyncKeyState` 还说按着, 也返回 false.
+pub(crate) fn reported_left_button_down() -> bool {
+    !left_release_latched() && query_left_button_down()
+}
+
+static CAPTURE_HWND: AtomicIsize = AtomicIsize::new(0);
+static LEFT_RELEASE_HOOK: AtomicIsize = AtomicIsize::new(0);
+
+fn install_left_release_hook() {
+    if LEFT_RELEASE_HOOK.load(Ordering::SeqCst) != 0 {
+        return;
+    }
+    unsafe {
+        // WH_MOUSE_LL 在安装它的线程里回调, 过程就在本进程里, hMod 用 None.
+        match SetWindowsHookExW(WH_MOUSE_LL, Some(low_level_mouse), None, 0) {
+            Ok(hook) => {
+                LEFT_RELEASE_HOOK.store(hook.0 as isize, Ordering::SeqCst);
+                std::mem::forget(hook);
+                trace_mouse("left-release hook installed");
+            }
+            Err(err) => {
+                log::warn!("could not watch the left button release: {err}");
+                trace_mouse(&format!("left-release hook failed: {err}"));
+            }
+        }
+    }
+}
+
+fn uninstall_left_release_hook() {
+    let raw = LEFT_RELEASE_HOOK.swap(0, Ordering::SeqCst);
+    if raw == 0 {
+        return;
+    }
+    unsafe {
+        let _ = UnhookWindowsHookEx(HHOOK(raw as *mut std::ffi::c_void));
+    }
+}
+
+unsafe extern "system" fn low_level_mouse(code: i32, wparam: WPARAM, lparam: LPARAM) -> LRESULT {
+    if code >= 0 && wparam.0 as u32 == WM_LBUTTONUP {
+        note_left_released();
+        let raw = CAPTURE_HWND.load(Ordering::SeqCst);
+        if raw != 0 {
+            let _ = PostMessageW(
+                Some(HWND(raw as *mut std::ffi::c_void)),
+                WM_GPUI_FORCE_LEFT_UP,
+                WPARAM(0),
+                LPARAM(0),
+            );
+        }
+    }
+    unsafe { CallNextHookEx(None, code, wparam, lparam) }
 }
 
 fn current_pressed_button() -> Option<MouseButton> {

@@ -378,11 +378,15 @@ impl MaskToolApp {
         ) || (self.preview_only && matches!(self.drag, Some(DragKind::PagePan { .. })))
     }
 
-    /// 分块边/辅助线离开画布后仍跟手. 和滚动条一样, 只看坐标, 不看 `dragging()`.
-    /// 松开只由 mouse up 结束.
+    /// 分块边/辅助线离开画布后仍跟手.
+    /// 钩子或按键状态已经确认松开时, 在这里结束, 不等下一颗 mouse up.
     pub fn follow_block_drag(&mut self, x: f32, y: f32, cx: &mut Context<Self>) -> bool {
         if !self.tracks_pointer_outside_view() {
             return false;
+        }
+        if !gpui::left_button_is_down() {
+            self.release_block_drag(x, y, cx);
+            return true;
         }
         self.apply_mouse_move_at(point(px(x), px(y)), cx);
         true
@@ -877,7 +881,7 @@ impl MaskToolApp {
     /// 物理左键已经起来, 但拖动状态还在. 用当前指针位置结束.
     /// 渲染途中调用也安全: 这一帧会按松开后的状态画.
     fn drop_stale_drag(&mut self, position: Point<Pixels>, cx: &mut Context<Self>) -> bool {
-        if !drag_is_stale(self.drag.is_some(), gpui::left_button_physically_down()) {
+        if !drag_is_stale(self.drag.is_some(), gpui::left_button_is_down()) {
             return false;
         }
         trace_mouse_app("stale drag: physical button is up");
