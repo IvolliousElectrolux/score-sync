@@ -527,14 +527,6 @@ struct PrepaintState {
     selection: Option<PaintQuad>,
 }
 
-impl IntoElement for TextElement {
-    type Element = Self;
-
-    fn into_element(self) -> Self::Element {
-        self
-    }
-}
-
 impl Element for TextElement {
     type RequestLayoutState = ();
     type PrepaintState = PrepaintState;
@@ -706,8 +698,15 @@ impl Element for TextElement {
         }
         let line = prepaint.line.take().unwrap();
         let origin = point(bounds.origin.x - scroll, bounds.origin.y);
-        line.paint(origin, window.line_height(), window, cx)
-            .unwrap();
+        line.paint(
+            origin,
+            window.line_height(),
+            gpui::TextAlign::Left,
+            None,
+            window,
+            cx,
+        )
+        .unwrap();
         if focused {
             if let Some(cursor) = prepaint.cursor.take() {
                 window.paint_quad(cursor);

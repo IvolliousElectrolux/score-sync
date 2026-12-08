@@ -5,7 +5,15 @@ use gpui::{Action, KeyBinding, Modifiers, ScrollDelta, ScrollWheelEvent};
 /// 多选、滚轮缩放等: Mac 上 ⌘ (也认 Control), 其它平台 Ctrl.
 #[inline]
 pub fn is_primary_mod(m: &Modifiers) -> bool {
-    m.secondary() || m.control
+    // Mac 上主修饰键是 ⌘, 同时仍认 Control. 其它平台是 Ctrl.
+    #[cfg(target_os = "macos")]
+    {
+        m.platform || m.control
+    }
+    #[cfg(not(target_os = "macos"))]
+    {
+        m.control
+    }
 }
 
 /// 界面文案里的修饰键: `"⌘"` 或 `"Ctrl+"`.
