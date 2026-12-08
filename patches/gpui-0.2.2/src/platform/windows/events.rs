@@ -284,13 +284,6 @@ impl WindowsWindowInner {
     fn handle_mouse_move_msg(&self, handle: HWND, lparam: LPARAM, wparam: WPARAM) -> Option<isize> {
         self.start_tracking_mouse(handle, TME_LEAVE);
 
-        let mut lock = self.state.borrow_mut();
-        let Some(mut func) = lock.callbacks.input.take() else {
-            return Some(1);
-        };
-        let scale_factor = lock.scale_factor;
-        drop(lock);
-
         let pressed_button = match MODIFIERKEYS_FLAGS(wparam.loword() as u32) {
             flags if flags.contains(MK_LBUTTON) => Some(MouseButton::Left),
             flags if flags.contains(MK_RBUTTON) => Some(MouseButton::Right),
@@ -303,6 +296,22 @@ impl WindowsWindowInner {
             }
             _ => None,
         };
+        // 拖出标题栏后 WM_LBUTTONUP 可能根本不来. 下一颗移动已经没有左键,
+        // 就补一次松开, 否则回到窗口仍会接着拖.
+        let missed_up = missed_button_up_while_captured(
+            self.state.borrow().left_captured,
+            pressed_button == Some(MouseButton::Left),
+        );
+        if missed_up {
+            self.end_left_capture();
+            self.dispatch_synthetic_mouse_up(handle, MouseButton::Left);
+        }
+        let mut lock = self.state.borrow_mut();
+        let Some(mut func) = lock.callbacks.input.take() else {
+            return Some(1);
+        };
+        let scale_factor = lock.scale_factor;
+        drop(lock);
         let x = lparam.signed_loword() as f32;
         let y = lparam.signed_hiword() as f32;
         let input = PlatformInput::MouseMove(MouseMoveEvent {
@@ -1525,6 +1534,10 @@ fn is_virtual_key_pressed(vkey: VIRTUAL_KEY) -> bool {
     unsafe { GetKeyState(vkey.0 as i32) < 0 }
 }
 
+pub(crate) fn missed_button_up_while_captured(left_captured: bool, left_down: bool) -> bool {
+    left_captured && !left_down
+}
+
 fn current_pressed_button() -> Option<MouseButton> {
     if is_virtual_key_pressed(VK_LBUTTON) {
         Some(MouseButton::Left)
@@ -1614,6 +1627,18 @@ fn get_frame_thickness(dpi: u32) -> i32 {
     let resize_frame_thickness = unsafe { GetSystemMetricsForDpi(SM_CXSIZEFRAME, dpi) };
     let padding_thickness = unsafe { GetSystemMetricsForDpi(SM_CXPADDEDBORDER, dpi) };
     resize_frame_thickness + padding_thickness
+}
+
+#[cfg(test)]
+mod capture_tests {
+    use super::missed_button_up_while_captured;
+
+    #[test]
+    fn move_after_a_lost_release_synthesizes_mouse_up() {
+        assert!(missed_button_up_while_captured(true, false));
+        assert!(!missed_button_up_while_captured(true, true));
+        assert!(!missed_button_up_while_captured(false, false));
+    }
 }
 
 fn notify_frame_changed(handle: HWND) {

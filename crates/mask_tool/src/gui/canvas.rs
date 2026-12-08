@@ -23,9 +23,43 @@ impl MaskToolApp {
             f32::from(pos.y) - f32::from(self.view_bounds.origin.y),
         )
     }
+}
 
+/// 拖动进行中的一颗指针事件. 左键已经起来, 或这是松开, 都必须结束拖动.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum LivePointer {
+    Move { left_down: bool },
+    Up,
+}
+
+pub(crate) fn live_pointer_ends_drag(ev: LivePointer) -> bool {
+    match ev {
+        LivePointer::Move { left_down } => !left_down,
+        LivePointer::Up => true,
+    }
+}
+
+/// 按时间重放一次分块边拖动. 返回结束时是否还按着拖.
+pub(crate) fn replay_edge_drag(events: &[LivePointer]) -> bool {
+    let mut dragging = false;
+    // 第一颗如果是按住移动, 视为已经按下上界.
+    for ev in events {
+        if !dragging {
+            if matches!(ev, LivePointer::Move { left_down: true }) {
+                dragging = true;
+            }
+            continue;
+        }
+        if live_pointer_ends_drag(*ev) {
+            dragging = false;
+        }
+    }
+    dragging
+}
+
+impl MaskToolApp {
     /// 指针是否还在画布矩形内. 菜单栏, 页签和窗口标题栏都在这块外面.
-    pub(super) fn pointer_in_view(&self, x: f32, y: f32) -> bool {
+    pub fn pointer_in_view(&self, x: f32, y: f32) -> bool {
         let left = f32::from(self.view_bounds.origin.x);
         let top = f32::from(self.view_bounds.origin.y);
         let right = left + f32::from(self.view_bounds.size.width);
@@ -34,7 +68,7 @@ impl MaskToolApp {
     }
 
     /// 分块边/本体和辅助线: 指针离开画布后元素级鼠标事件会停, 要在窗口上接着跟.
-    pub(super) fn tracks_pointer_outside_view(&self) -> bool {
+    pub fn tracks_pointer_outside_view(&self) -> bool {
         matches!(
             self.drag,
             Some(
@@ -330,8 +364,14 @@ impl MaskToolApp {
     }
 
     /// 宿主在窗口外转发鼠标移动 (元素级 on_mouse_move 在窗口外不触发).
-    pub fn root_mouse_move(&mut self, x: f32, y: f32, cx: &mut Context<Self>) {
+    /// `left_down` 为 false 时结束拖动: 松开发生在菜单栏或窗口外, 回来的移动
+    /// 不能再接着拖.
+    pub fn root_mouse_move(&mut self, x: f32, y: f32, left_down: bool, cx: &mut Context<Self>) {
         if self.drag.is_none() {
+            return;
+        }
+        if live_pointer_ends_drag(LivePointer::Move { left_down }) {
+            self.apply_mouse_up_at(point(px(x), px(y)), cx);
             return;
         }
         self.apply_mouse_move_at(point(px(x), px(y)), cx);
@@ -358,7 +398,11 @@ impl MaskToolApp {
         }
         // 松开发生在菜单栏或标题栏时, 画布可能根本收不到 mouseup.
         // 回到画布后的移动若左键已经起来, 就把这次拖动结束掉.
-        if self.drag.is_some() && !ev.dragging() {
+        if self.drag.is_some()
+            && live_pointer_ends_drag(LivePointer::Move {
+                left_down: ev.dragging(),
+            })
+        {
             self.apply_mouse_up_at(ev.position, cx);
             return;
         }
@@ -1268,7 +1312,9 @@ impl MaskToolApp {
                                     if !this.tracks_pointer_outside_view() {
                                         return;
                                     }
-                                    if !ev.dragging() {
+                                    if live_pointer_ends_drag(LivePointer::Move {
+                                        left_down: ev.dragging(),
+                                    }) {
                                         this.apply_mouse_up_at(ev.position, cx);
                                         return;
                                     }
@@ -2083,4 +2129,41 @@ fn paint_live_block_tiles(
             };
         }
     });
+}
+
+#[cfg(test)]
+mod pointer_drag_tests {
+    use super::{replay_edge_drag, LivePointer};
+
+    #[test]
+    fn release_outside_then_return_is_not_still_dragging() {
+        // 按下上界, 拖到菜单栏, 松开事件丢失, 回到画布时左键已经起来.
+        let still = replay_edge_drag(&[
+            LivePointer::Move { left_down: true },
+            LivePointer::Move { left_down: true },
+            LivePointer::Move { left_down: false },
+            LivePointer::Move { left_down: false },
+        ]);
+        assert!(!still, "回到画布后不能继续拖");
+    }
+
+    #[test]
+    fn mouse_up_outside_the_view_ends_the_drag() {
+        let still = replay_edge_drag(&[
+            LivePointer::Move { left_down: true },
+            LivePointer::Move { left_down: true },
+            LivePointer::Up,
+        ]);
+        assert!(!still);
+    }
+
+    #[test]
+    fn holding_outside_the_view_keeps_the_drag() {
+        let still = replay_edge_drag(&[
+            LivePointer::Move { left_down: true },
+            LivePointer::Move { left_down: true },
+            LivePointer::Move { left_down: true },
+        ]);
+        assert!(still);
+    }
 }

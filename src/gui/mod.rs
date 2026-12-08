@@ -816,16 +816,18 @@ impl Render for ScoreSyncApp {
                         .update(cx, |v, cx| v.root_mouse_move(x, y, cx));
                 }
                 if this.drag.is_none() && this.side_tool == SideTool::Mask {
+                    let left_down = ev.dragging();
                     this.mask_tool.update(cx, |m, cx| {
-                        if m.needs_root_move_forward() {
-                            m.root_mouse_move(x, y, cx);
+                        if m.tracks_pointer_outside_view() || m.needs_root_move_forward() {
+                            m.root_mouse_move(x, y, left_down, cx);
                         }
                     });
                 }
                 if this.drag.is_none() && this.side_tool == SideTool::Project {
+                    let left_down = ev.dragging();
                     this.mask_tool.update(cx, |m, cx| {
-                        if m.needs_root_move_forward() {
-                            m.root_mouse_move(x, y, cx);
+                        if m.tracks_pointer_outside_view() || m.needs_root_move_forward() {
+                            m.root_mouse_move(x, y, left_down, cx);
                         }
                     });
                     this.apply_bg_palette_drag(x, y, cx);

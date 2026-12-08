@@ -24,6 +24,7 @@ impl ScoreSyncApp {
         &mut self,
         x: f32,
         y: f32,
+        left_down: bool,
         cx: &mut Context<Self>,
     ) {
         if self.dialog.is_some() {
@@ -35,7 +36,7 @@ impl ScoreSyncApp {
         match self.side_tool {
             SideTool::Mask | SideTool::Project => {
                 self.mask_tool
-                    .update(cx, |m, cx| m.root_mouse_move(x, y, cx));
+                    .update(cx, |m, cx| m.root_mouse_move(x, y, left_down, cx));
             }
             SideTool::Video => {
                 self.score_video
@@ -70,6 +71,34 @@ impl ScoreSyncApp {
             _ => {}
         }
         self.finish_host_drag_at(x, y, cx);
+    }
+
+    /// 分块拖动时, 指针在菜单栏或窗口外也要跟手, 左键起来就结束.
+    /// 画布矩形内且仍按着左键时不转发, 避免和画布自己的移动各算一次.
+    pub(super) fn forward_block_drag(
+        &mut self,
+        x: f32,
+        y: f32,
+        left_down: bool,
+        is_up: bool,
+        cx: &mut Context<Self>,
+    ) {
+        if !matches!(self.side_tool, SideTool::Mask | SideTool::Project) {
+            return;
+        }
+        self.mask_tool.update(cx, |m, cx| {
+            if !m.tracks_pointer_outside_view() && !m.needs_root_move_forward() {
+                return;
+            }
+            if is_up || !left_down {
+                m.root_mouse_up(x, y, cx);
+                return;
+            }
+            if m.pointer_in_view(x, y) {
+                return;
+            }
+            m.root_mouse_move(x, y, true, cx);
+        });
     }
 
     /// 滚动条/分隔条拖拽时, 鼠标滑到列表或标签上仍继续, 不让那边的 take() 吃掉 drag.
@@ -309,8 +338,34 @@ impl ScoreSyncApp {
                     }
                     let x = f32::from(ev.position.x);
                     let y = f32::from(ev.position.y);
+                    let left_down = ev.dragging();
                     entity_m.update(cx, |this, cx| {
-                        this.handle_outside_window_mouse_move(x, y, cx);
+                        this.handle_outside_window_mouse_move(x, y, left_down, cx);
+                    });
+                });
+                // 菜单栏盖住根节点时, 冒泡阶段的松开到不了画布.
+                // 捕获阶段不看悬停, 分块拖动在这里结束.
+                let entity_cap = entity.clone();
+                window.on_mouse_event(move |ev: &MouseMoveEvent, phase, _, cx| {
+                    if phase != DispatchPhase::Capture {
+                        return;
+                    }
+                    let x = f32::from(ev.position.x);
+                    let y = f32::from(ev.position.y);
+                    let left_down = ev.dragging();
+                    entity_cap.update(cx, |this, cx| {
+                        this.forward_block_drag(x, y, left_down, false, cx);
+                    });
+                });
+                let entity_up = entity.clone();
+                window.on_mouse_event(move |ev: &MouseUpEvent, phase, _, cx| {
+                    if phase != DispatchPhase::Capture || ev.button != MouseButton::Left {
+                        return;
+                    }
+                    let x = f32::from(ev.position.x);
+                    let y = f32::from(ev.position.y);
+                    entity_up.update(cx, |this, cx| {
+                        this.forward_block_drag(x, y, false, true, cx);
                     });
                 });
                 let entity_u = entity.clone();

@@ -5,8 +5,10 @@ use std::time::Duration;
 
 use serde::Deserialize;
 
+const REPO: &str = "IvolliousElectrolux/score-sync";
 const RELEASES_URL: &str =
     "https://api.github.com/repos/IvolliousElectrolux/score-sync/releases?per_page=100";
+const ATOM_URL: &str = "https://github.com/IvolliousElectrolux/score-sync/releases.atom";
 pub(crate) const USER_AGENT: &str = concat!("score-sync/", env!("CARGO_PKG_VERSION"));
 
 #[derive(Clone)]
@@ -63,8 +65,12 @@ pub enum UpdateCheck {
 pub fn check_latest() -> UpdateCheck {
     let current = env!("CARGO_PKG_VERSION").to_string();
     crate::trace::log(&format!("update: 检查 GitHub, 当前 {current}"));
-    let body = match fetch_json(RELEASES_URL) {
+    let body = match fetch_text(RELEASES_URL) {
         Ok(s) => s,
+        Err(e) if api_should_fallback(&e) => {
+            crate::trace::log(&format!("update: 接口限流, 改读发布页 ({e})"));
+            return check_from_atom(&current);
+        }
         Err(e) => {
             crate::trace::log(&format!("update: 跳过 ({e})"));
             return UpdateCheck::Failed(e);
@@ -204,17 +210,169 @@ pub(crate) fn sha256_for_name(sums: &str, file_name: &str) -> Option<String> {
     None
 }
 
-fn fetch_json(url: &str) -> Result<String, String> {
+fn check_from_atom(current: &str) -> UpdateCheck {
+    let xml = match fetch_text(ATOM_URL) {
+        Ok(s) => s,
+        Err(e) => return UpdateCheck::Failed(e),
+    };
+    let rels = releases_from_atom(&xml);
+    if rels.is_empty() {
+        return UpdateCheck::Failed("发布页没有可用版本".into());
+    }
+    select_from_releases(
+        rels,
+        current,
+        installer_suffix(std::env::consts::OS, std::env::consts::ARCH),
+    )
+}
+
+/// 未登录的 api.github.com 每小时 60 次, 超了是 403, 不是断网.
+pub(crate) fn api_should_fallback(err: &str) -> bool {
+    err.contains("status 403") || err.contains("status 429") || err.contains("rate limit")
+}
+
+fn fetch_text(url: &str) -> Result<String, String> {
     let agent = ureq::AgentBuilder::new()
         .timeout(Duration::from_secs(8))
         .build();
-    let resp = agent
+    match agent
         .get(url)
         .set("User-Agent", USER_AGENT)
         .set("Accept", "application/vnd.github+json")
         .call()
-        .map_err(|e| e.to_string())?;
-    resp.into_string().map_err(|e| e.to_string())
+    {
+        Ok(resp) => resp.into_string().map_err(|e| e.to_string()),
+        Err(ureq::Error::Status(code, resp)) => {
+            let detail = resp.into_string().unwrap_or_default();
+            let detail = detail.replace('\n', " ");
+            let detail = if detail.chars().count() > 180 {
+                let end = detail
+                    .char_indices()
+                    .nth(180)
+                    .map(|(i, _)| i)
+                    .unwrap_or(detail.len());
+                format!("{}…", &detail[..end])
+            } else {
+                detail
+            };
+            Err(format!("status {code}: {detail}"))
+        }
+        Err(e) => Err(e.to_string()),
+    }
+}
+
+pub(crate) fn releases_from_atom(xml: &str) -> Vec<GhRelease> {
+    let mut out = Vec::new();
+    for entry in xml.split("<entry>").skip(1) {
+        let Some(rel) = atom_entry(entry) else {
+            continue;
+        };
+        out.push(rel);
+    }
+    out
+}
+
+fn atom_entry(entry: &str) -> Option<GhRelease> {
+    let href = attr_href(entry, "alternate")?;
+    let tag = href.rsplit('/').next().unwrap_or("");
+    let ver = normalize_tag(tag);
+    if parse_semver(&ver).is_none() {
+        return None;
+    }
+    let content = entry
+        .split("<content")
+        .nth(1)
+        .and_then(|rest| rest.split('>').nth(1))
+        .and_then(|rest| rest.split("</content>").next())
+        .unwrap_or("");
+    let bullets = html_list_items(&decode_xml(content));
+    let body = if bullets.is_empty() {
+        None
+    } else {
+        let mut text = String::from("### 主要变化\n");
+        for item in &bullets {
+            text.push_str("- ");
+            text.push_str(item);
+            text.push('\n');
+        }
+        Some(text)
+    };
+    Some(GhRelease {
+        tag_name: format!("v{ver}"),
+        html_url: href,
+        body,
+        draft: false,
+        prerelease: false,
+        assets: synthetic_assets(&ver),
+    })
+}
+
+fn synthetic_assets(ver: &str) -> Vec<GhAsset> {
+    let base = format!("https://github.com/{REPO}/releases/download/v{ver}");
+    let file = |name: String| GhAsset {
+        browser_download_url: format!("{base}/{name}"),
+        name,
+        size: 0,
+        digest: None,
+    };
+    vec![
+        file(format!("score_sync-{ver}-windows-x64.msi")),
+        file(format!("score_sync-{ver}-windows-x64.zip")),
+        file("SHA256SUMS-windows.txt".into()),
+        file(format!("score_sync-{ver}-macos-arm64.dmg")),
+        file("SHA256SUMS-macos-arm64.txt".into()),
+        file(format!("score_sync-{ver}-macos-x64.dmg")),
+        file("SHA256SUMS-macos-x64.txt".into()),
+    ]
+}
+
+fn attr_href(entry: &str, rel: &str) -> Option<String> {
+    let needle = format!("rel=\"{rel}\"");
+    for link in entry.split("<link") {
+        if !link.contains(&needle) {
+            continue;
+        }
+        let href = link.split("href=\"").nth(1)?.split('"').next()?;
+        return Some(decode_xml(href));
+    }
+    None
+}
+
+fn html_list_items(html: &str) -> Vec<String> {
+    let section = html.split("主要变化").nth(1).unwrap_or(html);
+    let mut out = Vec::new();
+    for chunk in section.split("<li>") {
+        let Some((item, _)) = chunk.split_once("</li>") else {
+            continue;
+        };
+        let plain = strip_tags(item);
+        let plain = plain.split_whitespace().collect::<Vec<_>>().join(" ");
+        if !plain.is_empty() {
+            out.push(plain);
+        }
+    }
+    out
+}
+
+fn strip_tags(text: &str) -> String {
+    let mut out = String::new();
+    let mut in_tag = false;
+    for ch in text.chars() {
+        match ch {
+            '<' => in_tag = true,
+            '>' => in_tag = false,
+            _ if !in_tag => out.push(ch),
+            _ => {}
+        }
+    }
+    out
+}
+
+fn decode_xml(text: &str) -> String {
+    text.replace("&lt;", "<")
+        .replace("&gt;", ">")
+        .replace("&quot;", "\"")
+        .replace("&amp;", "&")
 }
 
 fn normalize_tag(s: &str) -> String {
@@ -433,6 +591,46 @@ mod tests {
                 digest: None,
             },
         ]
+    }
+
+    #[test]
+    #[test]
+    fn rate_limit_uses_the_atom_feed_not_an_offline_error() {
+        assert!(api_should_fallback(
+            "status 403: API rate limit exceeded for 1.2.3.4"
+        ));
+        assert!(api_should_fallback("status 429: too many"));
+        assert!(!api_should_fallback("status 404: missing"));
+        let xml = r#"
+            <entry>
+              <link rel="alternate" href="https://github.com/IvolliousElectrolux/score-sync/releases/tag/v1.10.3"/>
+              <content type="html">&lt;h3&gt;主要变化&lt;/h3&gt;&lt;ul&gt;&lt;li&gt;macOS: 再打开&lt;/li&gt;&lt;/ul&gt;</content>
+            </entry>
+            <entry>
+              <link rel="alternate" href="https://github.com/IvolliousElectrolux/score-sync/releases/tag/sidecars"/>
+            </entry>
+        "#;
+        let rels = releases_from_atom(xml);
+        assert_eq!(rels.len(), 1);
+        let UpdateCheck::Available(info) =
+            select_from_releases(rels, "1.10.2", Some("windows-x64.msi"))
+        else {
+            panic!("atom fallback should see 1.10.3");
+        };
+        assert_eq!(info.latest, "1.10.3");
+        assert_eq!(info.changes[0].1, vec!["macOS: 再打开".to_string()]);
+        let asset = info.asset.unwrap();
+        assert_eq!(asset.name, "score_sync-1.10.3-windows-x64.msi");
+        assert_eq!(
+            asset.url,
+            "https://github.com/IvolliousElectrolux/score-sync/releases/download/v1.10.3/score_sync-1.10.3-windows-x64.msi"
+        );
+        assert_eq!(
+            asset.sums_url.as_deref(),
+            Some(
+                "https://github.com/IvolliousElectrolux/score-sync/releases/download/v1.10.3/SHA256SUMS-windows.txt"
+            )
+        );
     }
 
     #[test]
