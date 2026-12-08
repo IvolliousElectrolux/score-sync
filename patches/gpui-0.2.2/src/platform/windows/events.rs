@@ -55,6 +55,7 @@ impl WindowsWindowInner {
             WM_CLOSE => self.handle_close_msg(),
             WM_DESTROY => self.handle_destroy_msg(handle),
             WM_MOUSEMOVE => self.handle_mouse_move_msg(handle, lparam, wparam),
+            WM_CAPTURECHANGED => self.handle_capture_changed(handle),
             WM_MOUSELEAVE | WM_NCMOUSELEAVE => self.handle_mouse_leave_msg(),
             WM_NCMOUSEMOVE => self.handle_nc_mouse_move_msg(handle, lparam),
             // Treat double click as a second single click, since we track the double clicks ourselves.
@@ -449,6 +450,9 @@ impl WindowsWindowInner {
         lparam: LPARAM,
     ) -> Option<isize> {
         unsafe { SetCapture(handle) };
+        if button == MouseButton::Left {
+            self.state.borrow_mut().left_captured = true;
+        }
         let mut lock = self.state.borrow_mut();
         let Some(mut func) = lock.callbacks.input.take() else {
             return Some(1);
@@ -473,13 +477,74 @@ impl WindowsWindowInner {
         if handled { Some(0) } else { Some(1) }
     }
 
+    fn end_left_capture(&self) {
+        let armed = {
+            let mut lock = self.state.borrow_mut();
+            if !lock.left_captured {
+                return;
+            }
+            lock.ignore_capture_loss = true;
+            lock.left_captured = false;
+            true
+        };
+        if armed {
+            unsafe { ReleaseCapture().log_err() };
+            self.state.borrow_mut().ignore_capture_loss = false;
+        }
+    }
+
+    /// Windows drops `WM_LBUTTONUP` when a captured drag enters the caption or
+    /// a menu and the system takes the capture. Synthesize the button up so
+    /// in-app drags do not stay stuck after the physical button is released.
+    fn handle_capture_changed(&self, handle: HWND) -> Option<isize> {
+        {
+            let mut lock = self.state.borrow_mut();
+            if lock.ignore_capture_loss || !lock.left_captured {
+                return None;
+            }
+            lock.left_captured = false;
+        }
+        self.dispatch_synthetic_mouse_up(handle, MouseButton::Left);
+        Some(0)
+    }
+
+    fn dispatch_synthetic_mouse_up(&self, handle: HWND, button: MouseButton) {
+        let mut lock = self.state.borrow_mut();
+        let Some(mut func) = lock.callbacks.input.take() else {
+            return;
+        };
+        let scale_factor = lock.scale_factor;
+        let click_count = lock.click_state.current_count.max(1);
+        drop(lock);
+
+        let mut cursor_point = POINT { x: 0, y: 0 };
+        unsafe {
+            GetCursorPos(&mut cursor_point)
+                .context("unable to get cursor position")
+                .log_err();
+            ScreenToClient(handle, &mut cursor_point).ok().log_err();
+        }
+        let input = PlatformInput::MouseUp(MouseUpEvent {
+            button,
+            position: logical_point(cursor_point.x as f32, cursor_point.y as f32, scale_factor),
+            modifiers: current_modifiers(),
+            click_count,
+        });
+        let _ = func(input);
+        self.state.borrow_mut().callbacks.input = Some(func);
+    }
+
     fn handle_mouse_up_msg(
         &self,
         _handle: HWND,
         button: MouseButton,
         lparam: LPARAM,
     ) -> Option<isize> {
-        unsafe { ReleaseCapture().log_err() };
+        if button == MouseButton::Left {
+            self.end_left_capture();
+        } else {
+            unsafe { ReleaseCapture().log_err() };
+        }
         let mut lock = self.state.borrow_mut();
         let Some(mut func) = lock.callbacks.input.take() else {
             return Some(1);
@@ -937,7 +1002,7 @@ impl WindowsWindowInner {
         unsafe { ScreenToClient(handle, &mut cursor_point).ok().log_err() };
         let input = PlatformInput::MouseMove(MouseMoveEvent {
             position: logical_point(cursor_point.x as f32, cursor_point.y as f32, scale_factor),
-            pressed_button: None,
+            pressed_button: current_pressed_button(),
             modifiers: current_modifiers(),
         });
         let handled = !func(input).propagate;
@@ -1004,6 +1069,9 @@ impl WindowsWindowInner {
         wparam: WPARAM,
         lparam: LPARAM,
     ) -> Option<isize> {
+        if button == MouseButton::Left {
+            self.end_left_capture();
+        }
         let mut lock = self.state.borrow_mut();
         if let Some(mut func) = lock.callbacks.input.take() {
             let scale_factor = lock.scale_factor;
@@ -1455,6 +1523,18 @@ fn retrieve_composition_cursor_position(ctx: HIMC) -> usize {
 #[inline]
 fn is_virtual_key_pressed(vkey: VIRTUAL_KEY) -> bool {
     unsafe { GetKeyState(vkey.0 as i32) < 0 }
+}
+
+fn current_pressed_button() -> Option<MouseButton> {
+    if is_virtual_key_pressed(VK_LBUTTON) {
+        Some(MouseButton::Left)
+    } else if is_virtual_key_pressed(VK_RBUTTON) {
+        Some(MouseButton::Right)
+    } else if is_virtual_key_pressed(VK_MBUTTON) {
+        Some(MouseButton::Middle)
+    } else {
+        None
+    }
 }
 
 fn keyboard_uses_altgr() -> bool {

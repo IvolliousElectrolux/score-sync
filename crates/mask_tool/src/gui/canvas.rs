@@ -24,6 +24,30 @@ impl MaskToolApp {
         )
     }
 
+    /// 指针是否还在画布矩形内. 菜单栏, 页签和窗口标题栏都在这块外面.
+    pub(super) fn pointer_in_view(&self, x: f32, y: f32) -> bool {
+        let left = f32::from(self.view_bounds.origin.x);
+        let top = f32::from(self.view_bounds.origin.y);
+        let right = left + f32::from(self.view_bounds.size.width);
+        let bottom = top + f32::from(self.view_bounds.size.height);
+        x >= left && y >= top && x < right && y < bottom
+    }
+
+    /// 分块边/本体和辅助线: 指针离开画布后元素级鼠标事件会停, 要在窗口上接着跟.
+    pub(super) fn tracks_pointer_outside_view(&self) -> bool {
+        matches!(
+            self.drag,
+            Some(
+                DragKind::BlockMove { .. }
+                    | DragKind::BlockResizeTop { .. }
+                    | DragKind::BlockResizeBottom { .. }
+                    | DragKind::BlockResizeLeft { .. }
+                    | DragKind::BlockResizeRight { .. }
+                    | DragKind::GuideMove { .. }
+            )
+        )
+    }
+
     /// 限制平移: 画布边界就是目标分辨率 (拼合图, 含底色合成时为底色画布)
     /// 边界, 填不满视口的方向强制居中, 填得满的方向最多平移到边缘贴视口
     /// 边缘, 不允许露出画布之外的空白.
@@ -331,6 +355,12 @@ impl MaskToolApp {
         if shift != self.last_shift {
             self.last_shift = shift;
             cx.notify();
+        }
+        // 松开发生在菜单栏或标题栏时, 画布可能根本收不到 mouseup.
+        // 回到画布后的移动若左键已经起来, 就把这次拖动结束掉.
+        if self.drag.is_some() && !ev.dragging() {
+            self.apply_mouse_up_at(ev.position, cx);
+            return;
         }
         self.apply_mouse_move_at(ev.position, cx);
     }
@@ -1095,6 +1125,8 @@ impl MaskToolApp {
         let guide_selected = self.guide_selected.clone();
         let guide_hover = self.guide_hover;
         let freeze = self.block_drag_freeze;
+        let track_outside = self.tracks_pointer_outside_view();
+        let track_entity = cx.entity().clone();
         let tile_preview = self.wants_block_tile_preview();
         let block_tiles = if tile_preview {
             self.block_tiles.clone()
@@ -1222,6 +1254,49 @@ impl MaskToolApp {
                         }
                     },
                     move |bounds, _, window, _cx| {
+                        // 分块上下界拖出画布后, 元素级 on_mouse_move / on_mouse_up
+                        // 不再投递 (菜单栏, 页签, 标题栏都不算悬停在画布上).
+                        // 捕获阶段不看命中, 离开画布仍跟手; 左键已松开则结束拖动,
+                        // 避免回到画布后还以为按钮按着.
+                        if track_outside {
+                            let move_entity = track_entity.clone();
+                            window.on_mouse_event(move |ev: &MouseMoveEvent, phase, _, cx| {
+                                if phase != DispatchPhase::Capture {
+                                    return;
+                                }
+                                move_entity
+                                    .update(cx, |this, cx| {
+                                        if !this.tracks_pointer_outside_view() {
+                                            return;
+                                        }
+                                        if !ev.dragging() {
+                                            this.apply_mouse_up_at(ev.position, cx);
+                                            return;
+                                        }
+                                        let x = f32::from(ev.position.x);
+                                        let y = f32::from(ev.position.y);
+                                        if !this.pointer_in_view(x, y) {
+                                            this.apply_mouse_move_at(ev.position, cx);
+                                        }
+                                    })
+                                    .ok();
+                            });
+                            let up_entity = track_entity.clone();
+                            window.on_mouse_event(move |ev: &MouseUpEvent, phase, _, cx| {
+                                if phase != DispatchPhase::Capture
+                                    || ev.button != MouseButton::Left
+                                {
+                                    return;
+                                }
+                                up_entity
+                                    .update(cx, |this, cx| {
+                                        if this.tracks_pointer_outside_view() {
+                                            this.apply_mouse_up_at(ev.position, cx);
+                                        }
+                                    })
+                                    .ok();
+                            });
+                        }
                         let device_scale = window.scale_factor();
                         let vw = f32::from(bounds.size.width);
                         let vh = f32::from(bounds.size.height);

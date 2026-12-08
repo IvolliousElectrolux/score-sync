@@ -47,6 +47,12 @@ pub struct WindowsWindowState {
     pub last_reported_capslock: Option<Capslock>,
     pub system_key_handled: bool,
     pub hovered: bool,
+    /// Left button called `SetCapture`. Cleared on button up, or when Windows
+    /// takes capture away (title bar / menu) without delivering `WM_LBUTTONUP`.
+    pub left_captured: bool,
+    /// `ReleaseCapture` inside our own mouse-up also posts `WM_CAPTURECHANGED`.
+    /// Ignore that one so we do not synthesize a second mouse up.
+    pub ignore_capture_loss: bool,
 
     pub renderer: DirectXRenderer,
 
@@ -114,6 +120,8 @@ impl WindowsWindowState {
         let last_reported_capslock = None;
         let system_key_handled = false;
         let hovered = false;
+        let left_captured = false;
+        let ignore_capture_loss = false;
         let click_state = ClickState::new();
         let nc_button_pressed = None;
         let fullscreen = None;
@@ -135,6 +143,8 @@ impl WindowsWindowState {
             last_reported_capslock,
             system_key_handled,
             hovered,
+            left_captured,
+            ignore_capture_loss,
             renderer,
             click_state,
             current_cursor,
