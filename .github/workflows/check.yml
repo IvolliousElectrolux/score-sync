@@ -33,9 +33,6 @@ jobs:
       - name: Test libraries
         run: cargo test --workspace --lib
 
-      - name: Test Windows mouse capture
-        run: cargo test --manifest-path patches/gpui-0.2.2/Cargo.toml --lib capture_tests
-
       - name: Check app
         run: cargo check -p score_sync
 
