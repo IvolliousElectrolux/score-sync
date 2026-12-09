@@ -232,7 +232,8 @@ pub fn stop_recording(dest: &Path) -> Result<(), String> {
 }
 
 pub fn note_opened_file(role: &str, path: &Path) {
-    let Some(state) = lock(&rec()).as_mut() else {
+    let mut guard = lock(&rec());
+    let Some(state) = guard.as_mut() else {
         return;
     };
     let text = path.display().to_string();
@@ -630,7 +631,8 @@ fn take_replay_dialog(id: &str) -> Option<Option<Vec<PathBuf>>> {
 }
 
 fn push_event(kind: &str, body: serde_json::Value) {
-    let Some(state) = lock(&rec()).as_mut() else {
+    let mut guard = lock(&rec());
+    let Some(state) = guard.as_mut() else {
         return;
     };
     let t = state.started.elapsed().as_secs_f64();
