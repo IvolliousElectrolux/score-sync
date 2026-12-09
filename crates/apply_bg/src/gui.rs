@@ -19,7 +19,7 @@ fn host_trace(msg: &str) {
 }
 
 use gpui::{
-    div, prelude::*, px, relative, rgb, rgba, size, App, Application, Bounds, Context, Entity,
+    div, prelude::*, px, relative, rgb, rgba, size, App, Bounds, Context, Entity,
     InteractiveElement, IntoElement, MouseButton, ParentElement, SharedString,
     StatefulInteractiveElement, Styled, Window, WindowBounds, WindowOptions,
 };
@@ -178,7 +178,7 @@ impl ApplyBgApp {
             .justify_center()
             .bg(rgba(0x00000099))
             .occlude()
-            .on_scroll_wheel(cx.listener(|_, _, _, cx| {
+            .on_scroll(cx.listener(|_, _, _, cx| {
                 cx.stop_propagation();
             }))
             .on_mouse_down(

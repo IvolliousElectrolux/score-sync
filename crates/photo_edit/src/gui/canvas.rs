@@ -1,7 +1,7 @@
 use gpui::{
     canvas, point, prelude::*, px, quad, radians, rgb, size, Bounds, ContentMask, Corners,
     CursorStyle, DispatchPhase, MouseButton, MouseDownEvent, MouseMoveEvent, MouseUpEvent,
-    PathBuilder, Point, ScrollDelta, ScrollWheelEvent, TransformationMatrix, Window,
+    PathBuilder, Point, ScrollDelta, ScrollEvent, TransformationMatrix, Window,
 };
 
 use super::*;
@@ -196,7 +196,7 @@ impl PhotoEditApp {
                 this.drag = None;
                 this.notify_nav(cx);
             }))
-            .on_scroll_wheel(cx.listener(Self::on_scroll))
+            .on_scroll(cx.listener(Self::on_scroll))
             .child(canvas(
                 {
                     let entity = cx.entity().clone();
@@ -1708,7 +1708,7 @@ b, Corners::default(), tex, 0, false);
 
     pub(crate) fn on_scroll(
         &mut self,
-        ev: &ScrollWheelEvent,
+        ev: &ScrollEvent,
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {

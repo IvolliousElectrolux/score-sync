@@ -139,7 +139,7 @@ impl ScoreVideoApp {
             .bg(rgba(0x00000099))
             // 与宿主 Help 弹窗一致: 挡住背后命中, 背景静态不接收事件.
             .occlude()
-            .on_scroll_wheel(cx.listener(|_, _, _, cx| {
+            .on_scroll(cx.listener(|_, _, _, cx| {
                 cx.stop_propagation();
             }))
             .on_mouse_down(

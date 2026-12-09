@@ -1153,7 +1153,7 @@ impl ScoreSyncApp {
             .rounded_md()
             .p_1()
             .bg(ui_kit::card())
-            .on_scroll_wheel(cx.listener(|_, _, _, cx| cx.notify()));
+            .on_scroll(cx.listener(|_, _, _, cx| cx.notify()));
         let group_moving: HashSet<usize> = match &self.drag {
             Some(DragKind::GroupReorder {
                 from, armed: true, ..

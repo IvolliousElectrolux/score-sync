@@ -594,7 +594,6 @@ mod tests {
     }
 
     #[test]
-    #[test]
     fn rate_limit_uses_the_atom_feed_not_an_offline_error() {
         assert!(api_should_fallback(
             "status 403: API rate limit exceeded for 1.2.3.4"

@@ -132,7 +132,7 @@ fn paint_uniform_stroke(
         for y in top..=bottom {
             let row = y as usize * w as usize;
             for x in left..=right {
-                let d = ((x as f32 - cx).hypot(y as f32 - cy));
+                let d = (x as f32 - cx).hypot(y as f32 - cy);
                 let c = (radius + 0.5 - d).clamp(0.0, 1.0);
                 if c > 0.0 {
                     let slot = &mut cover[row + x as usize];

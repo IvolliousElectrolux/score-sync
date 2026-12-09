@@ -1,6 +1,5 @@
-use std::collections::VecDeque;
 use std::{
-    cell::{Cell, RefCell},
+    cell::Cell,
     rc::Rc,
     sync::atomic::{AtomicBool, AtomicIsize, AtomicUsize, Ordering},
 };
@@ -2039,7 +2038,7 @@ fn install_left_release_hook() {
         match SetWindowsHookExW(WH_MOUSE_LL, Some(low_level_mouse), None, 0) {
             Ok(hook) => {
                 LEFT_RELEASE_HOOK.store(hook.0 as isize, Ordering::SeqCst);
-                std::mem::forget(hook);
+                let _ = hook;
                 trace_mouse("left-release hook installed");
             }
             Err(err) => {
@@ -2065,12 +2064,14 @@ unsafe extern "system" fn low_level_mouse(code: i32, wparam: WPARAM, lparam: LPA
         note_left_released();
         let raw = CAPTURE_HWND.load(Ordering::SeqCst);
         if raw != 0 {
-            let _ = PostMessageW(
-                Some(HWND(raw as *mut std::ffi::c_void)),
-                WM_GPUI_FORCE_LEFT_UP,
-                WPARAM(0),
-                LPARAM(0),
-            );
+            unsafe {
+                let _ = PostMessageW(
+                    Some(HWND(raw as *mut std::ffi::c_void)),
+                    WM_GPUI_FORCE_LEFT_UP,
+                    WPARAM(0),
+                    LPARAM(0),
+                );
+            }
         }
     }
     unsafe { CallNextHookEx(None, code, wparam, lparam) }

@@ -504,7 +504,7 @@ impl ScoreVideoApp {
     /// 普通滚轮横向平移 (时间轴过长超出可视宽度时用).
     pub(super) fn on_tracks_scroll(
         &mut self,
-        event: &ScrollWheelEvent,
+        event: &ScrollEvent,
         _: &mut Window,
         cx: &mut Context<Self>,
     ) {
@@ -676,7 +676,7 @@ impl ScoreVideoApp {
             .flex()
             .flex_col()
             .overflow_hidden()
-            .on_scroll_wheel(cx.listener(Self::on_tracks_scroll))
+            .on_scroll(cx.listener(Self::on_tracks_scroll))
             .child(
                 canvas(
                     {

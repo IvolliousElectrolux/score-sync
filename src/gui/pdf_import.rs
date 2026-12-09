@@ -397,7 +397,7 @@ impl ScoreSyncApp {
         self.request_import_preview(cx);
     }
 
-    fn on_import_preview_scroll(&mut self, ev: &ScrollWheelEvent, cx: &mut Context<Self>) {
+    fn on_import_preview_scroll(&mut self, ev: &ScrollEvent, cx: &mut Context<Self>) {
         let dy = match ev.delta {
             ScrollDelta::Pixels(p) => f32::from(p.y),
             ScrollDelta::Lines(l) => l.y,
@@ -1500,7 +1500,7 @@ img_bounds, gpui::Corners::default(), img.clone(), 0, false);
             .flex()
             .flex_col()
             .gap_2()
-            .on_scroll_wheel(cx.listener(|this, ev: &ScrollWheelEvent, _, cx| {
+            .on_scroll(cx.listener(|this, ev: &ScrollEvent, _, cx| {
                 this.on_import_preview_scroll(ev, cx);
             }))
             .child(

@@ -29,6 +29,7 @@ impl MaskToolApp {
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum LivePointer {
     Move { left_down: bool },
+    #[cfg_attr(not(test), allow(dead_code))]
     Up,
 }
 
@@ -45,6 +46,7 @@ pub(crate) fn live_pointer_ends_drag(ev: LivePointer) -> bool {
 }
 
 /// 按时间重放一次分块边拖动. 返回结束时是否还按着拖.
+#[cfg_attr(not(test), allow(dead_code))]
 pub(crate) fn replay_edge_drag(events: &[LivePointer]) -> bool {
     let mut dragging = false;
     // 第一颗如果是按住移动, 视为已经按下上界.
@@ -1095,7 +1097,7 @@ impl MaskToolApp {
 
     pub(super) fn on_scroll(
         &mut self,
-        ev: &ScrollWheelEvent,
+        ev: &ScrollEvent,
         _window: &mut Window,
         cx: &mut Context<Self>,
     ) {
@@ -1359,7 +1361,7 @@ impl MaskToolApp {
             .on_mouse_move(cx.listener(Self::on_view_mouse_move))
             .on_mouse_up(MouseButton::Left, cx.listener(Self::on_view_mouse_up))
             .on_mouse_up_out(MouseButton::Left, cx.listener(Self::on_view_mouse_up))
-            .on_scroll_wheel(cx.listener(Self::on_scroll))
+            .on_scroll(cx.listener(Self::on_scroll))
             .on_drop(cx.listener(|this, paths: &ExternalPaths, _, cx| {
                 if this.preview_only {
                     return;

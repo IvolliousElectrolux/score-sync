@@ -794,7 +794,7 @@ impl ScoreSyncApp {
             .border_1()
             .border_color(ui_kit::chrome(0xcbd5e1))
             .rounded_md()
-            .on_scroll_wheel(cx.listener(|_, _, _, cx| cx.notify()));
+            .on_scroll(cx.listener(|_, _, _, cx| cx.notify()));
         if rows.is_empty() {
             list = list.child(
                 div()
@@ -1081,7 +1081,7 @@ impl ScoreSyncApp {
             .bg(ui_kit::overlay())
             // 阻断背后命中; move/up 留给本层处理 Help 滚动条拖动
             .occlude()
-            .on_scroll_wheel(cx.listener(|_, _, _, cx| {
+            .on_scroll(cx.listener(|_, _, _, cx| {
                 cx.stop_propagation();
             }))
             .on_mouse_down(
@@ -1136,7 +1136,7 @@ impl ScoreSyncApp {
                     .flex_col()
                     .gap_3()
                     .overflow_hidden()
-                    .on_scroll_wheel(cx.listener(|_, _, _, cx| {
+                    .on_scroll(cx.listener(|_, _, _, cx| {
                         cx.stop_propagation();
                     }))
                     .child(
@@ -1675,7 +1675,7 @@ impl ScoreSyncApp {
             .justify_center()
             .bg(ui_kit::overlay())
             .occlude()
-            .on_scroll_wheel(cx.listener(|_, _, _, cx| {
+            .on_scroll(cx.listener(|_, _, _, cx| {
                 cx.stop_propagation();
             }))
             .on_mouse_down(
@@ -1731,7 +1731,7 @@ impl ScoreSyncApp {
                     .flex_col()
                     .gap_3()
                     .overflow_hidden()
-                    .on_scroll_wheel(cx.listener(|_, _, _, cx| {
+                    .on_scroll(cx.listener(|_, _, _, cx| {
                         cx.stop_propagation();
                     }))
                     .child(

@@ -1344,7 +1344,7 @@ img_bounds, gpui::Corners::default(), img.clone(), 0, false);
             .inset_0()
             .bg(ui_kit::overlay())
             .occlude()
-            .on_scroll_wheel(cx.listener(|_, _, _, cx| {
+            .on_scroll(cx.listener(|_, _, _, cx| {
                 cx.stop_propagation();
             }))
             .on_mouse_move(cx.listener(|this, ev: &MouseMoveEvent, _, cx| {

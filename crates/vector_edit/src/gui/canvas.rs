@@ -1,6 +1,6 @@
 use gpui::{
     canvas, point, prelude::*, px, quad, rgb, size, Bounds, MouseButton, MouseDownEvent,
-    MouseMoveEvent, MouseUpEvent, PathBuilder, ScrollDelta, ScrollWheelEvent, Window,
+    MouseMoveEvent, MouseUpEvent, PathBuilder, ScrollDelta, ScrollEvent, Window,
 };
 
 use super::tools;
@@ -309,7 +309,7 @@ b, gpui::Corners::default(), tex.clone(), 0, false);
             .on_mouse_up_out(MouseButton::Left, cx.listener(Self::on_up))
             .on_mouse_up(MouseButton::Middle, cx.listener(Self::on_up))
             .on_mouse_up_out(MouseButton::Middle, cx.listener(Self::on_up))
-            .on_scroll_wheel(cx.listener(Self::on_scroll))
+            .on_scroll(cx.listener(Self::on_scroll))
             .cursor(self.canvas_cursor())
             .on_modifiers_changed(
                 cx.listener(|this, ev: &gpui::ModifiersChangedEvent, _, cx| {
@@ -1314,7 +1314,7 @@ b, gpui::Corners::default(), tex.clone(), 0, false);
         changed
     }
 
-    fn on_scroll(&mut self, ev: &ScrollWheelEvent, _: &mut Window, cx: &mut Context<Self>) {
+    fn on_scroll(&mut self, ev: &ScrollEvent, _: &mut Window, cx: &mut Context<Self>) {
         let (delta_x, delta_y) = match ev.delta {
             ScrollDelta::Pixels(p) => (f32::from(p.x), f32::from(p.y)),
             ScrollDelta::Lines(p) => (p.x * 32.0, p.y * 32.0),

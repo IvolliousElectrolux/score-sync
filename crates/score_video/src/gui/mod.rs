@@ -26,10 +26,10 @@ pub(crate) use std::sync::Arc;
 pub(crate) use std::time::Duration;
 
 pub(crate) use gpui::{
-    actions, canvas, div, point, prelude::*, px, rgb, rgba, size, App, Application, Bounds,
+    actions, canvas, div, point, prelude::*, px, rgb, rgba, size, App, Bounds,
     ContentMask, Context, Corners, CursorStyle, Entity, FocusHandle, Focusable, InteractiveElement,
     IntoElement, KeyBinding, MouseButton, MouseDownEvent, MouseMoveEvent, MouseUpEvent,
-    PathBuilder, Pixels, Render, RenderImage, ScrollDelta, ScrollHandle, ScrollWheelEvent,
+    PathBuilder, Pixels, Render, RenderImage, ScrollDelta, ScrollHandle, ScrollEvent,
     SharedString, StatefulInteractiveElement, Styled, Window, WindowBounds, WindowOptions,
 };
 pub(crate) use image::Frame;
@@ -353,7 +353,7 @@ impl ScoreVideoApp {
             .justify_center()
             .bg(rgba(0x00000099))
             .occlude()
-            .on_scroll_wheel(cx.listener(|_, _, _, cx| {
+            .on_scroll(cx.listener(|_, _, _, cx| {
                 cx.stop_propagation();
             }))
             .on_mouse_down(

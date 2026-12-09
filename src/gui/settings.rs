@@ -65,7 +65,7 @@ impl ScoreSyncApp {
             .justify_center()
             .bg(ui_kit::overlay())
             .occlude()
-            .on_scroll_wheel(cx.listener(|_, _, _, cx| cx.stop_propagation()))
+            .on_scroll(cx.listener(|_, _, _, cx| cx.stop_propagation()))
             .on_mouse_down(
                 MouseButton::Left,
                 cx.listener(|_, _, _, cx| cx.stop_propagation()),

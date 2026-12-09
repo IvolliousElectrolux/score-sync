@@ -534,7 +534,7 @@ impl ScoreSyncApp {
             .overflow_x_scroll()
             .track_scroll(handle)
             .scrollbar_width(px(0.))
-            .on_scroll_wheel(cx.listener(|_, _, _, cx| cx.notify()));
+            .on_scroll(cx.listener(|_, _, _, cx| cx.notify()));
         let n = self.doc.groups.len();
         let (start, end) = self.visible_mask_tab_range();
         if n > TAB_VIRTUAL_THRESHOLD && start > 0 {
@@ -714,7 +714,7 @@ impl ScoreSyncApp {
             .overflow_x_scroll()
             .track_scroll(handle)
             .scrollbar_width(px(0.))
-            .on_scroll_wheel(cx.listener(|this, _, _, cx| {
+            .on_scroll(cx.listener(|this, _, _, cx| {
                 this.clear_tab_hover(cx);
                 cx.notify();
             }));

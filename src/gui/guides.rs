@@ -713,7 +713,7 @@ impl ScoreSyncApp {
             .inset_0()
             // 阻断背后命中; move/up/滚轮也不让冒泡到工具栏和蒙版面板
             .occlude()
-            .on_scroll_wheel(cx.listener(|_, _, _, cx| {
+            .on_scroll(cx.listener(|_, _, _, cx| {
                 cx.stop_propagation();
             }))
             .on_mouse_down(

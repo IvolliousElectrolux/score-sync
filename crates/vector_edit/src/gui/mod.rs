@@ -14,7 +14,7 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use gpui::{
-    actions, div, point, prelude::*, px, size, App, Application, Bounds, Context, Entity,
+    actions, div, point, prelude::*, px, size, App, Bounds, Context, Entity,
     ExternalPaths, FocusHandle, Focusable, KeyBinding, Pixels, Point, Render, RenderImage,
     SharedString, Window, WindowBounds, WindowOptions,
 };

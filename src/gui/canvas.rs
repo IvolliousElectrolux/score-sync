@@ -561,7 +561,7 @@ impl ScoreSyncApp {
 
     pub(super) fn on_scroll(
         &mut self,
-        event: &ScrollWheelEvent,
+        event: &ScrollEvent,
         _window: &mut Window,
         cx: &mut Context<Self>,
     ) {
@@ -716,7 +716,7 @@ impl ScoreSyncApp {
             )
             .on_mouse_move(cx.listener(Self::on_view_mouse_move))
             .on_mouse_up(MouseButton::Left, cx.listener(Self::on_view_mouse_up))
-            .on_scroll_wheel(cx.listener(Self::on_scroll))
+            .on_scroll(cx.listener(Self::on_scroll))
             .on_drop(cx.listener(|this, paths: &ExternalPaths, _, cx| {
                 let list: Vec<PathBuf> = paths
                     .paths()
