@@ -33,7 +33,7 @@ pub fn in_pointer_grab() -> bool {
     IN_GRAB.with(|cell| cell.get())
 }
 
-pub trait PointerGrab: 'static {
+pub trait PointerGrab: Sized + 'static {
     fn grab_active(&self) -> bool;
     fn grab_move(&mut self, ev: &MouseMoveEvent, window: &mut Window, cx: &mut Context<Self>);
     fn grab_up(&mut self, ev: &MouseUpEvent, window: &mut Window, cx: &mut Context<Self>);
