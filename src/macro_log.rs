@@ -43,7 +43,6 @@ struct MacroEvent {
     t: f64,
     seq: u64,
     kind: String,
-    #[serde(flatten)]
     body: serde_json::Value,
 }
 
