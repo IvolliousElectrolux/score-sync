@@ -929,6 +929,7 @@ pub struct LoadProgress {
 }
 
 /// 读取工程 zip, 返回完整 DocState (不重新识别).
+#[cfg_attr(not(test), allow(dead_code))]
 pub fn load_project(path: &Path) -> Result<DocState, String> {
     load_project_reporting(path, |_| {})
 }

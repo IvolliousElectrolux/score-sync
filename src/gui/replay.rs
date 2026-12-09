@@ -120,9 +120,7 @@ impl ScoreSyncApp {
                         .await;
                     continue;
                 }
-                let opening = this
-                    .update(cx, |app, _| app.opening)
-                    .unwrap_or(false);
+                let opening = this.update(cx, |app, _| app.opening).unwrap_or(false);
                 if opening {
                     cx.background_executor()
                         .timer(Duration::from_millis(30))

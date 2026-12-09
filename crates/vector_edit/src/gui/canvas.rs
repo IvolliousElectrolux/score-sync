@@ -134,8 +134,14 @@ impl VectorEditApp {
                                 xform.doc_bounds(bounds, *x, *y, *w, *h),
                                 device_scale,
                             );
-                            let _ = window.paint_image(b,
-b, gpui::Corners::default(), tex.clone(), 0, false);
+                            let _ = window.paint_image(
+                                b,
+                                b,
+                                gpui::Corners::default(),
+                                tex.clone(),
+                                0,
+                                false,
+                            );
                         }
                         if let Some((nw, nh, sx, sy)) = ghost {
                             paint_rect_outline(
@@ -151,8 +157,14 @@ b, gpui::Corners::default(), tex.clone(), 0, false);
                                 xform.doc_bounds(bounds, *x, *y, *w, *h),
                                 device_scale,
                             );
-                            let _ = window.paint_image(b,
-b, gpui::Corners::default(), tex.clone(), 0, false);
+                            let _ = window.paint_image(
+                                b,
+                                b,
+                                gpui::Corners::default(),
+                                tex.clone(),
+                                0,
+                                false,
+                            );
                         }
                         if mode == ToolMode::Canvas && ghost.is_none() {
                             paint_rect_outline(
@@ -1696,11 +1708,9 @@ fn paint_obj_preview(
     if let Some(fill) = &path.fill {
         let mut b = PathBuilder::fill();
         if path.fill_rule == crate::document::FillRule::EvenOdd {
-            b.style = gpui::PathStyle::Fill(
-                gpui::FillOptions {
-                    fill_rule: gpui::FillRule::EvenOdd,
-                },
-            );
+            b.style = gpui::PathStyle::Fill(gpui::FillOptions {
+                fill_rule: gpui::FillRule::EvenOdd,
+            });
         }
         append_subpaths(&mut b, view, xform, &path.subpaths);
         if let Ok(built) = b.build() {

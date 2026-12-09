@@ -26,8 +26,8 @@ mod lists;
 mod mem;
 mod page_organize;
 mod pdf_import;
-mod replay;
 mod photo;
+mod replay;
 mod settings;
 mod spread_view;
 mod sync;
@@ -96,11 +96,11 @@ pub(crate) use apply_bg::is_primary_mod;
 pub(crate) use apply_bg::text_input::TextInput;
 pub(crate) use gpui::prelude::*;
 pub(crate) use gpui::{
-    canvas, div, point, px, quad, rgb, size, App, Bounds, Context, CursorStyle,
-    DispatchPhase, DisplayId, Div, Entity, ExternalPaths, FocusHandle, Focusable,
-    InteractiveElement, IntoElement, MouseButton, MouseDownEvent, MouseMoveEvent, MouseUpEvent,
-    Pixels, Point, Render, RenderImage, ScrollDelta, ScrollHandle, ScrollEvent, SharedString,
-    Stateful, StatefulInteractiveElement, Styled, Window, WindowBounds, WindowOptions,
+    canvas, div, point, px, quad, rgb, size, App, Bounds, Context, CursorStyle, DispatchPhase,
+    DisplayId, Div, Entity, ExternalPaths, FocusHandle, Focusable, InteractiveElement, IntoElement,
+    MouseButton, MouseDownEvent, MouseMoveEvent, MouseUpEvent, Pixels, Point, Render, RenderImage,
+    ScrollDelta, ScrollEvent, ScrollHandle, SharedString, Stateful, StatefulInteractiveElement,
+    Styled, Window, WindowBounds, WindowOptions,
 };
 pub(crate) use mask_tool::gui::MaskToolApp;
 pub(crate) use mask_tool::mask::MaskRect;

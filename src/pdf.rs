@@ -1060,15 +1060,6 @@ pub fn load_vector_sources(
     Ok(out)
 }
 
-pub fn load_vector_source(
-    pdf_path: &Path,
-    page_index: u32,
-) -> Result<crate::vector_page::VectorSource, String> {
-    load_vector_sources(pdf_path, &[page_index])?
-        .pop()
-        .ok_or_else(|| "读取矢量页失败".into())
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;

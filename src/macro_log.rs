@@ -10,9 +10,9 @@ use std::sync::{Mutex, OnceLock};
 use std::time::Instant;
 
 use gpui::{
-    ExternalPaths, FileDropEvent, KeyDownEvent, KeyUpEvent, Keystroke, Modifiers,
+    point, px, ExternalPaths, FileDropEvent, KeyDownEvent, KeyUpEvent, Keystroke, Modifiers,
     ModifiersChangedEvent, MouseButton, MouseDownEvent, MouseMoveEvent, MouseUpEvent, Pixels,
-    PlatformInput, Point, ScrollDelta, ScrollEvent, ScrollSource, TouchPhase, point, px,
+    PlatformInput, Point, ScrollDelta, ScrollEvent, ScrollSource, TouchPhase,
 };
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
@@ -50,8 +50,9 @@ struct MacroEvent {
 pub struct LoadedMacro {
     pub manifest: MacroManifest,
     pub events: Vec<serde_json::Value>,
+    /// 校验过的文件清单. 测试会读它; 正式重放只用事件.
+    #[cfg_attr(not(test), allow(dead_code))]
     pub files: Vec<MacroFileNote>,
-    pub dir: PathBuf,
 }
 
 struct RecState {
@@ -303,9 +304,10 @@ pub fn observe_platform(event: &PlatformInput) {
                 "mods": mods_json(ev.keystroke.modifiers),
             }),
         ),
-        PlatformInput::ModifiersChanged(ev) => {
-            push_event("modifiers", serde_json::json!({ "mods": mods_json(ev.modifiers) }))
-        }
+        PlatformInput::ModifiersChanged(ev) => push_event(
+            "modifiers",
+            serde_json::json!({ "mods": mods_json(ev.modifiers) }),
+        ),
         PlatformInput::Scroll(ev) => {
             let (kind, x, y) = match ev.delta {
                 ScrollDelta::Pixels(p) => ("px", f32::from(p.x), f32::from(p.y)),
@@ -353,7 +355,10 @@ pub fn observe_text(text: &str) {
 
 /// 录制时记下对话框结果. 重放时不打开系统对话框, 按记录交回路径.
 /// 保存类对话框重放到临时目录, 避免覆盖当时的文件.
-pub fn intercept_paths(id: &str, live: impl FnOnce() -> Option<Vec<PathBuf>>) -> Option<Vec<PathBuf>> {
+pub fn intercept_paths(
+    id: &str,
+    live: impl FnOnce() -> Option<Vec<PathBuf>>,
+) -> Option<Vec<PathBuf>> {
     if let Some(paths) = take_replay_dialog(id) {
         return paths;
     }
@@ -412,10 +417,6 @@ pub fn load_macro(path: &Path) -> Result<LoadedMacro, String> {
         manifest,
         events,
         files,
-        dir: path
-            .parent()
-            .unwrap_or_else(|| Path::new("."))
-            .to_path_buf(),
     })
 }
 
@@ -464,10 +465,6 @@ pub fn begin_replay(loaded: LoadedMacro, opts: ReplayOptions) -> Result<(), Stri
     Ok(())
 }
 
-pub fn replay_project() -> Option<String> {
-    None
-}
-
 pub fn next_replay_event() -> Option<serde_json::Value> {
     let mut guard = lock(&replay());
     let state = guard.as_mut()?;
@@ -484,7 +481,10 @@ pub fn next_replay_event() -> Option<serde_json::Value> {
 
 pub fn replay_delay_ms(event: &serde_json::Value, prev_t: f64) -> (u64, f64) {
     let t = event.get("t").and_then(|v| v.as_f64()).unwrap_or(prev_t);
-    let speed_max = lock(&replay()).as_ref().map(|s| s.speed_max).unwrap_or(false);
+    let speed_max = lock(&replay())
+        .as_ref()
+        .map(|s| s.speed_max)
+        .unwrap_or(false);
     if speed_max {
         return (0, t);
     }
@@ -493,7 +493,10 @@ pub fn replay_delay_ms(event: &serde_json::Value, prev_t: f64) -> (u64, f64) {
 }
 
 pub fn replay_wants_exit() -> bool {
-    lock(&replay()).as_ref().map(|s| s.exit_when_done).unwrap_or(false)
+    lock(&replay())
+        .as_ref()
+        .map(|s| s.exit_when_done)
+        .unwrap_or(false)
 }
 
 pub fn replay_failed() -> Option<String> {
@@ -600,9 +603,15 @@ fn take_replay_dialog(id: &str) -> Option<Option<Vec<PathBuf>>> {
     state.dialog_at += 1;
     let recorded_id = dialog.get("id").and_then(|v| v.as_str()).unwrap_or("");
     if recorded_id != id {
-        state.failed = Some(format!("对话框顺序不一致: 程序要 {id}, 记录是 {recorded_id}"));
+        state.failed = Some(format!(
+            "对话框顺序不一致: 程序要 {id}, 记录是 {recorded_id}"
+        ));
     }
-    if dialog.get("cancel").and_then(|v| v.as_bool()).unwrap_or(false) {
+    if dialog
+        .get("cancel")
+        .and_then(|v| v.as_bool())
+        .unwrap_or(false)
+    {
         return Some(None);
     }
     let save_dir = state.save_dir.clone();
@@ -808,11 +817,17 @@ mod tests {
         let paths = intercept_paths("open_project", || None).unwrap();
         assert_eq!(paths, vec![sample.clone()]);
         let first = next_replay_event().unwrap();
-        assert_eq!(first.get("kind").and_then(|v| v.as_str()), Some("mouse_move"));
+        assert_eq!(
+            first.get("kind").and_then(|v| v.as_str()),
+            Some("mouse_move")
+        );
         let input = event_to_input(&first).unwrap();
         assert!(matches!(input, PlatformInput::MouseMove(_)));
         let mark = next_replay_event().unwrap();
-        assert_eq!(mark.get("kind").and_then(|v| v.as_str()), Some("checkpoint"));
+        assert_eq!(
+            mark.get("kind").and_then(|v| v.as_str()),
+            Some("checkpoint")
+        );
         check_checkpoint("pages=1", "pages=1").unwrap();
         assert!(check_checkpoint("pages=2", "pages=1").is_err());
         finish_replay();

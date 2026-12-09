@@ -250,37 +250,27 @@ impl ScoreSyncApp {
                     .text_sm()
                     .child(format!("{} {count}", t("settings.debug_events"))),
             )
-            .child(self.settings_text_btn(
-                "macro-rec",
-                &start,
-                recording,
-                cx,
-                |this, _, cx| this.toggle_macro_record(cx),
-            ))
-            .child(self.settings_text_btn(
-                "macro-embed",
-                &embed_label,
-                embed,
-                cx,
-                |_, _, cx| {
+            .child(
+                self.settings_text_btn("macro-rec", &start, recording, cx, |this, _, cx| {
+                    this.toggle_macro_record(cx)
+                }),
+            )
+            .child(
+                self.settings_text_btn("macro-embed", &embed_label, embed, cx, |_, _, cx| {
                     crate::macro_log::set_embed_files(!crate::macro_log::embed_files_enabled());
                     cx.notify();
-                },
-            ))
-            .child(self.settings_text_btn(
-                "macro-mark",
-                &mark,
-                false,
-                cx,
-                |this, _, cx| this.macro_checkpoint(cx),
-            ))
-            .child(self.settings_text_btn(
-                "macro-play",
-                &play,
-                false,
-                cx,
-                |this, _, cx| this.pick_macro_replay(cx),
-            ))
+                }),
+            )
+            .child(
+                self.settings_text_btn("macro-mark", &mark, false, cx, |this, _, cx| {
+                    this.macro_checkpoint(cx)
+                }),
+            )
+            .child(
+                self.settings_text_btn("macro-play", &play, false, cx, |this, _, cx| {
+                    this.pick_macro_replay(cx)
+                }),
+            )
     }
 
     fn settings_project(&self, cx: &mut Context<Self>) -> impl IntoElement {

@@ -768,8 +768,14 @@ impl ScoreSyncApp {
                                     px(img_h as f32 * xform.scale),
                                 ),
                             };
-                            let _ = window.paint_image(img_bounds,
-img_bounds, gpui::Corners::default(), img.clone(), 0, false);
+                            let _ = window.paint_image(
+                                img_bounds,
+                                img_bounds,
+                                gpui::Corners::default(),
+                                img.clone(),
+                                0,
+                                false,
+                            );
                         }
                         if !lod_is_fit {
                             if let (Some(img), Some(lod)) = (render_image.as_ref(), view_lod) {
@@ -780,8 +786,14 @@ img_bounds, gpui::Corners::default(), img.clone(), 0, false);
                                 b.origin.x = bounds.origin.x + b.origin.x;
                                 b.origin.y = bounds.origin.y + b.origin.y;
                                 let b = snap_device_bounds(b, device_scale);
-                                let _ = window.paint_image(b,
-b, gpui::Corners::default(), Arc::clone(img), 0, false);
+                                let _ = window.paint_image(
+                                    b,
+                                    b,
+                                    gpui::Corners::default(),
+                                    Arc::clone(img),
+                                    0,
+                                    false,
+                                );
                             }
                         } else if fit_render_image.is_none() {
                             if let Some(ref img) = render_image {
@@ -795,8 +807,14 @@ b, gpui::Corners::default(), Arc::clone(img), 0, false);
                                         px(img_h as f32 * xform.scale),
                                     ),
                                 };
-                                let _ = window.paint_image(img_bounds,
-img_bounds, gpui::Corners::default(), img.clone(), 0, false);
+                                let _ = window.paint_image(
+                                    img_bounds,
+                                    img_bounds,
+                                    gpui::Corners::default(),
+                                    img.clone(),
+                                    0,
+                                    false,
+                                );
                             }
                         }
 

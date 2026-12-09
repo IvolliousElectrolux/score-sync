@@ -1037,12 +1037,7 @@ fn mux_final(
     run_ffmpeg(&args, "合并音视频", tx)
 }
 
-fn push_still_pad(
-    args: &mut Vec<std::ffi::OsString>,
-    frames: u64,
-    dynamic: bool,
-    pad_still: bool,
-) {
+fn push_still_pad(args: &mut Vec<std::ffi::OsString>, frames: u64, dynamic: bool, pad_still: bool) {
     if pad_still && !dynamic && frames > 1 {
         args.push(os("-vf"));
         args.push(os(still_pad_filter(frames)));
@@ -1092,12 +1087,7 @@ fn held_hw_segment_args(
     // Media Foundation 不认 -bf / -g. 其余硬件关掉 B 帧, 大约每 30 秒一个关键帧.
     // 短转场才拼得稳, 静止页也不会每帧都是一份完整关键帧.
     if encoder != VideoEncoder::MediaFoundation {
-        args.extend([
-            os("-bf"),
-            os("0"),
-            os("-g"),
-            os(still_gop(fps).to_string()),
-        ]);
+        args.extend([os("-bf"), os("0"), os("-g"), os(still_gop(fps).to_string())]);
     }
     args.extend([
         os("-video_track_timescale"),
@@ -1517,10 +1507,7 @@ fn encode_held_hw(
     let w = even_dim(opts.width);
     let h = even_dim(opts.height);
     let label = encoder.label(opts.codec);
-    let total_pictures: u64 = runs
-        .iter()
-        .map(|run| segment_pictures(run.frames))
-        .sum();
+    let total_pictures: u64 = runs.iter().map(|run| segment_pictures(run.frames)).sum();
     let clock = Arc::new(Mutex::new(PictureClock::new(total_pictures)));
     let mut painter = FramePainter::new(pool, w, h, Some(encoder.stored_yuv()), opts.fade_bg_rgb);
     let mut script = String::from("ffconcat version 1.0\n");
@@ -1599,10 +1586,7 @@ fn encode_held_software(
     let fps = opts.fps.max(1);
     let w = even_dim(opts.width);
     let h = even_dim(opts.height);
-    let total_pictures: u64 = runs
-        .iter()
-        .map(|run| segment_pictures(run.frames))
-        .sum();
+    let total_pictures: u64 = runs.iter().map(|run| segment_pictures(run.frames)).sum();
     let clock = Arc::new(Mutex::new(PictureClock::new(total_pictures)));
     let mut painter = FramePainter::new(pool, w, h, Some(Yuv420::I420), opts.fade_bg_rgb);
     let mut script = String::from("ffconcat version 1.0\n");
@@ -1914,8 +1898,12 @@ mod tests {
             Path::new("a.mp4"),
         );
         let bare_text = arg_text(&bare);
-        assert!(bare_text.windows(2).any(|pair| pair == ["-frames:v", "600"]));
-        assert!(!bare_text.iter().any(|arg| arg == "-vf" || arg.starts_with("tpad=")));
+        assert!(bare_text
+            .windows(2)
+            .any(|pair| pair == ["-frames:v", "600"]));
+        assert!(!bare_text
+            .iter()
+            .any(|arg| arg == "-vf" || arg.starts_with("tpad=")));
 
         let hevc = held_segment_args(
             VideoCodec::Hevc,
@@ -2092,19 +2080,22 @@ mod tests {
             VideoCodec::Av1 => "12",
             VideoCodec::Avc | VideoCodec::Hevc => "ultrafast",
         };
-        let args = held_segment_args(
-            codec, 30, 64, 64, frames, false, pad, 32, preset, path,
-        );
+        let args = held_segment_args(codec, 30, 64, 64, frames, false, pad, 32, preset, path);
         let yuv = flat_yuv(y);
         let copies = if pad || frames <= 1 { 1 } else { frames };
-        ffmpeg_with_stdin(&args, "测试静止页", |_| {}, |stdin| {
-            for _ in 0..copies {
-                stdin
-                    .write_all(&yuv)
-                    .map_err(|e| format!("写入帧失败: {e}"))?;
-            }
-            Ok(())
-        })
+        ffmpeg_with_stdin(
+            &args,
+            "测试静止页",
+            |_| {},
+            |stdin| {
+                for _ in 0..copies {
+                    stdin
+                        .write_all(&yuv)
+                        .map_err(|e| format!("写入帧失败: {e}"))?;
+                }
+                Ok(())
+            },
+        )
     }
 
     fn run_ff_ok(head: &[&str], tail: &[&std::ffi::OsStr]) -> bool {
@@ -2161,10 +2152,8 @@ mod tests {
                 eprintln!("skip: {name} needs tpad");
                 continue;
             }
-            let dir = std::env::temp_dir().join(format!(
-                "sv_still_{name}_{}",
-                Uuid::new_v4().simple()
-            ));
+            let dir =
+                std::env::temp_dir().join(format!("sv_still_{name}_{}", Uuid::new_v4().simple()));
             std::fs::create_dir_all(&dir).unwrap();
             let one = dir.join("one.mp4");
             if let Err(err) = encode_still_page(codec, 1, pages[0].0, false, &one) {
@@ -2225,7 +2214,10 @@ mod tests {
             );
             let joined_len = std::fs::metadata(&joined).unwrap().len();
             assert!(
-                joined_len < one_len.saturating_mul(pages.len() as u64).saturating_mul(12),
+                joined_len
+                    < one_len
+                        .saturating_mul(pages.len() as u64)
+                        .saturating_mul(12),
                 "{name} joined {joined_len} vs one keyframe {one_len}"
             );
             assert!(
@@ -2239,10 +2231,7 @@ mod tests {
             for (i, (y, frames)) in pages.iter().enumerate() {
                 let at = cursor * frame;
                 let got = raw[at];
-                assert!(
-                    got.abs_diff(*y) <= 8,
-                    "{name} cut {i} Y {got} want {y}"
-                );
+                assert!(got.abs_diff(*y) <= 8, "{name} cut {i} Y {got} want {y}");
                 let last = (cursor + *frames as usize - 1) * frame;
                 let got_last = raw[last];
                 assert!(

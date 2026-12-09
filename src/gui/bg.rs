@@ -1590,14 +1590,20 @@ impl ScoreSyncApp {
                                     },
                                     move |bounds, _, window, _| {
                                         if let Some(ref img) = sb_img {
-                                            let _ = window.paint_image(Bounds {
+                                            let _ = window.paint_image(
+                                                Bounds {
                                                     origin: bounds.origin,
                                                     size: bounds.size,
                                                 },
-Bounds {
+                                                Bounds {
                                                     origin: bounds.origin,
                                                     size: bounds.size,
-                                                }, gpui::Corners::default(), img.clone(), 0, false);
+                                                },
+                                                gpui::Corners::default(),
+                                                img.clone(),
+                                                0,
+                                                false,
+                                            );
                                         }
                                         let mx = bounds.origin.x
                                             + px(picker_s * f32::from(bounds.size.width));
@@ -1677,14 +1683,20 @@ Bounds {
                                     },
                                     move |bounds, _, window, _| {
                                         if let Some(ref img) = hue_img {
-                                            let _ = window.paint_image(Bounds {
+                                            let _ = window.paint_image(
+                                                Bounds {
                                                     origin: bounds.origin,
                                                     size: bounds.size,
                                                 },
-Bounds {
+                                                Bounds {
                                                     origin: bounds.origin,
                                                     size: bounds.size,
-                                                }, gpui::Corners::default(), img.clone(), 0, false);
+                                                },
+                                                gpui::Corners::default(),
+                                                img.clone(),
+                                                0,
+                                                false,
+                                            );
                                         }
                                         let hy = bounds.origin.y
                                             + px((picker_h / 360.0).clamp(0.0, 1.0)
@@ -1852,14 +1864,20 @@ Bounds {
                 let dh = ih * fit;
                 let ox = bounds.origin.x + px((vw - dw) * 0.5);
                 let oy = bounds.origin.y + px((vh - dh) * 0.5);
-                let _ = window.paint_image(Bounds {
+                let _ = window.paint_image(
+                    Bounds {
                         origin: point(ox, oy),
                         size: size(px(dw), px(dh)),
                     },
-Bounds {
+                    Bounds {
                         origin: point(ox, oy),
                         size: size(px(dw), px(dh)),
-                    }, gpui::Corners::default(), img.clone(), 0, false);
+                    },
+                    gpui::Corners::default(),
+                    img.clone(),
+                    0,
+                    false,
+                );
             },
         );
 

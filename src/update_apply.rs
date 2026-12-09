@@ -27,10 +27,12 @@ pub enum ApplyOutcome {
     /// 替换程序已经交给系统, 调用方应马上退出.
     Restarting,
     /// 装不上 (多半是目录不可写). 安装镜像已经打开, 请用户自己拖过去.
+    #[cfg_attr(not(target_os = "macos"), allow(dead_code))]
     OpenedDiskImage,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[cfg_attr(not(any(test, target_os = "macos")), allow(dead_code))]
 pub enum MacAppLocation {
     Installed,
     DiskImage,
@@ -56,6 +58,7 @@ pub fn supports_auto_update() -> bool {
     }
 }
 
+#[cfg_attr(not(any(test, target_os = "macos")), allow(dead_code))]
 pub fn classify_macos_exe(exe: &Path) -> MacAppLocation {
     let Some(macos_dir) = exe.parent() else {
         return MacAppLocation::NotBundle;
@@ -84,6 +87,7 @@ pub fn classify_macos_exe(exe: &Path) -> MacAppLocation {
     MacAppLocation::Installed
 }
 
+#[cfg_attr(not(any(test, target_os = "macos")), allow(dead_code))]
 fn path_contains_component(path: &Path, name: &str) -> bool {
     path.components().any(|component| match component {
         Component::Normal(part) => part == name,
@@ -91,6 +95,7 @@ fn path_contains_component(path: &Path, name: &str) -> bool {
     })
 }
 
+#[cfg_attr(not(any(test, target_os = "macos")), allow(dead_code))]
 fn is_under_volumes(path: &Path) -> bool {
     let mut parts = path.components();
     matches!(

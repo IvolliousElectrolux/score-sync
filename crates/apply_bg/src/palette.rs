@@ -393,9 +393,14 @@ fn sb_square<T: 'static>(
                 },
                 move |bounds, _, window, _| {
                     if let Some(ref img) = img {
-                        let _ =
-                            window.paint_image(bounds,
-bounds, Corners::default(), img.clone(), 0, false);
+                        let _ = window.paint_image(
+                            bounds,
+                            bounds,
+                            Corners::default(),
+                            img.clone(),
+                            0,
+                            false,
+                        );
                     }
                     let mx = bounds.origin.x + px(s * f32::from(bounds.size.width));
                     let my = bounds.origin.y + px((1.0 - v) * f32::from(bounds.size.height));
@@ -450,9 +455,14 @@ fn hue_bar<T: 'static>(
                 },
                 move |bounds, _, window, _| {
                     if let Some(ref img) = img {
-                        let _ =
-                            window.paint_image(bounds,
-bounds, Corners::default(), img.clone(), 0, false);
+                        let _ = window.paint_image(
+                            bounds,
+                            bounds,
+                            Corners::default(),
+                            img.clone(),
+                            0,
+                            false,
+                        );
                     }
                     let hy = bounds.origin.y
                         + px((hue / 360.0).clamp(0.0, 1.0) * f32::from(bounds.size.height));

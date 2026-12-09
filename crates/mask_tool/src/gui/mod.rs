@@ -80,12 +80,11 @@ pub(crate) use std::sync::Arc;
 
 pub(crate) use gpui::{
     actions, canvas, div, point, prelude::*, px, quad, relative, rgb, size, App, Bounds,
-    ContentMask, Context, Corners, CursorStyle, Entity, ExternalPaths,
-    FocusHandle, Focusable, InteractiveElement, IntoElement, KeyBinding, LineCap, LineJoin,
-    MouseButton,
-    MouseDownEvent, MouseMoveEvent, MouseUpEvent, PathBuilder, PathStyle, Pixels, Point, Render,
-    RenderImage, ScrollDelta, ScrollEvent, SharedString, StatefulInteractiveElement,
-    StrokeOptions, Styled, Window, WindowBounds, WindowOptions,
+    ContentMask, Context, Corners, CursorStyle, Entity, ExternalPaths, FocusHandle, Focusable,
+    InteractiveElement, IntoElement, KeyBinding, LineCap, LineJoin, MouseButton, MouseDownEvent,
+    MouseMoveEvent, MouseUpEvent, PathBuilder, PathStyle, Pixels, Point, Render, RenderImage,
+    ScrollDelta, ScrollEvent, SharedString, StatefulInteractiveElement, StrokeOptions, Styled,
+    Window, WindowBounds, WindowOptions,
 };
 pub(crate) use image::{Frame, ImageBuffer, Rgb, RgbaImage};
 pub(crate) use smallvec::smallvec;

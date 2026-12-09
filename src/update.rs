@@ -42,7 +42,7 @@ struct GhAsset {
 }
 
 #[derive(Deserialize)]
-struct GhRelease {
+pub(crate) struct GhRelease {
     tag_name: String,
     html_url: String,
     #[serde(default)]

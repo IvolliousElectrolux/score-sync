@@ -7,9 +7,7 @@
 
 use std::cell::Cell;
 
-use gpui::{
-    Context, DispatchPhase, MouseButton, MouseMoveEvent, MouseUpEvent, Window,
-};
+use gpui::{Context, DispatchPhase, MouseButton, MouseMoveEvent, MouseUpEvent, Window};
 
 thread_local! {
     static IN_GRAB: Cell<bool> = const { Cell::new(false) };

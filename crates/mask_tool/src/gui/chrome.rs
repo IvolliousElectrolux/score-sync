@@ -28,11 +28,7 @@ impl MaskToolApp {
             .h_full()
             .w_full()
             .on_mouse_move(cx.listener(|this, ev: &MouseMoveEvent, _, cx| {
-                if this.follow_block_drag(
-                    f32::from(ev.position.x),
-                    f32::from(ev.position.y),
-                    cx,
-                ) {
+                if this.follow_block_drag(f32::from(ev.position.x), f32::from(ev.position.y), cx) {
                     cx.stop_propagation();
                 }
             }))
@@ -193,11 +189,7 @@ impl MaskToolApp {
                 }),
             )
             .on_mouse_move(cx.listener(|this, ev: &MouseMoveEvent, _, cx| {
-                if this.follow_block_drag(
-                    f32::from(ev.position.x),
-                    f32::from(ev.position.y),
-                    cx,
-                ) {
+                if this.follow_block_drag(f32::from(ev.position.x), f32::from(ev.position.y), cx) {
                     cx.stop_propagation();
                 }
             }))
@@ -266,11 +258,7 @@ impl MaskToolApp {
                 }),
             )
             .on_mouse_move(cx.listener(|this, ev: &MouseMoveEvent, _, cx| {
-                if this.follow_block_drag(
-                    f32::from(ev.position.x),
-                    f32::from(ev.position.y),
-                    cx,
-                ) {
+                if this.follow_block_drag(f32::from(ev.position.x), f32::from(ev.position.y), cx) {
                     cx.stop_propagation();
                 }
             }))
@@ -348,11 +336,7 @@ impl MaskToolApp {
                 }),
             )
             .on_mouse_move(cx.listener(|this, ev: &MouseMoveEvent, _, cx| {
-                if this.follow_block_drag(
-                    f32::from(ev.position.x),
-                    f32::from(ev.position.y),
-                    cx,
-                ) {
+                if this.follow_block_drag(f32::from(ev.position.x), f32::from(ev.position.y), cx) {
                     cx.stop_propagation();
                 }
             }))
@@ -421,11 +405,7 @@ impl MaskToolApp {
                 }),
             )
             .on_mouse_move(cx.listener(|this, ev: &MouseMoveEvent, _, cx| {
-                if this.follow_block_drag(
-                    f32::from(ev.position.x),
-                    f32::from(ev.position.y),
-                    cx,
-                ) {
+                if this.follow_block_drag(f32::from(ev.position.x), f32::from(ev.position.y), cx) {
                     cx.stop_propagation();
                 }
             }))
@@ -656,8 +636,14 @@ impl MaskToolApp {
                                                 origin: bounds.origin,
                                                 size: bounds.size,
                                             };
-                                            let _ = window.paint_image(b,
-b, Corners::default(), img.clone(), 0, false);
+                                            let _ = window.paint_image(
+                                                b,
+                                                b,
+                                                Corners::default(),
+                                                img.clone(),
+                                                0,
+                                                false,
+                                            );
                                         }
                                         let mx = bounds.origin.x
                                             + px(picker_s * f32::from(bounds.size.width));
@@ -732,8 +718,14 @@ b, Corners::default(), img.clone(), 0, false);
                                                 origin: bounds.origin,
                                                 size: bounds.size,
                                             };
-                                            let _ = window.paint_image(b,
-b, Corners::default(), img.clone(), 0, false);
+                                            let _ = window.paint_image(
+                                                b,
+                                                b,
+                                                Corners::default(),
+                                                img.clone(),
+                                                0,
+                                                false,
+                                            );
                                         }
                                         let hy = bounds.origin.y
                                             + px((picker_h / 360.0).clamp(0.0, 1.0)
@@ -918,11 +910,7 @@ b, Corners::default(), img.clone(), 0, false);
             // padding 放内层, 避免绝对定位悬浮窗与侧栏 bounds 坐标系差出 padding 偏移
             .bg(ui_kit::chrome(0xf1f5f9))
             .on_mouse_move(cx.listener(|this, ev: &MouseMoveEvent, _, cx| {
-                if this.follow_block_drag(
-                    f32::from(ev.position.x),
-                    f32::from(ev.position.y),
-                    cx,
-                ) {
+                if this.follow_block_drag(f32::from(ev.position.x), f32::from(ev.position.y), cx) {
                     cx.stop_propagation();
                 }
             }))

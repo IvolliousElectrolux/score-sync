@@ -15,9 +15,9 @@ use std::path::PathBuf;
 use std::sync::Arc;
 
 use gpui::{
-    actions, div, point, prelude::*, px, size, App, Bounds, Context, CursorStyle, Div,
-    Entity, ExternalPaths, FocusHandle, Focusable, KeyBinding, ModifiersChangedEvent, Pixels,
-    Point, Render, RenderImage, SharedString, Window, WindowBounds, WindowOptions,
+    actions, div, point, prelude::*, px, size, App, Bounds, Context, CursorStyle, Div, Entity,
+    ExternalPaths, FocusHandle, Focusable, KeyBinding, ModifiersChangedEvent, Pixels, Point,
+    Render, RenderImage, SharedString, Window, WindowBounds, WindowOptions,
 };
 use image::{RgbImage, RgbaImage};
 

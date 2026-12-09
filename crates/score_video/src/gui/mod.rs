@@ -26,11 +26,11 @@ pub(crate) use std::sync::Arc;
 pub(crate) use std::time::Duration;
 
 pub(crate) use gpui::{
-    actions, canvas, div, point, prelude::*, px, rgb, rgba, size, App, Bounds,
-    ContentMask, Context, Corners, CursorStyle, Entity, FocusHandle, Focusable, InteractiveElement,
-    IntoElement, KeyBinding, MouseButton, MouseDownEvent, MouseMoveEvent, MouseUpEvent,
-    PathBuilder, Pixels, Render, RenderImage, ScrollDelta, ScrollHandle, ScrollEvent,
-    SharedString, StatefulInteractiveElement, Styled, Window, WindowBounds, WindowOptions,
+    actions, canvas, div, point, prelude::*, px, rgb, rgba, size, App, Bounds, ContentMask,
+    Context, Corners, CursorStyle, Entity, FocusHandle, Focusable, InteractiveElement, IntoElement,
+    KeyBinding, MouseButton, MouseDownEvent, MouseMoveEvent, MouseUpEvent, PathBuilder, Pixels,
+    Render, RenderImage, ScrollDelta, ScrollEvent, ScrollHandle, SharedString,
+    StatefulInteractiveElement, Styled, Window, WindowBounds, WindowOptions,
 };
 pub(crate) use image::Frame;
 pub(crate) use smallvec::smallvec;

@@ -186,8 +186,7 @@ fn paint_uniform_stroke(
         origin,
         size: size(px(w as f32 / dpi), px(h as f32 / dpi)),
     };
-    let _ = window.paint_image(bounds,
-bounds, Corners::default(), tex, 0, false);
+    let _ = window.paint_image(bounds, bounds, Corners::default(), tex, 0, false);
     true
 }
 
