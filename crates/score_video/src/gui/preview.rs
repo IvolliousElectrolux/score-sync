@@ -32,9 +32,29 @@ impl ScoreVideoApp {
             .cursor_pointer()
             .hover(move |s| s.bg(ui_kit::chrome(0x334155)))
             .child(label.into())
+            .on_mouse_down(
+                MouseButton::Left,
+                cx.listener(move |this, _, _, cx| {
+                    this.btn_press = Some(id);
+                    cx.stop_propagation();
+                }),
+            )
             .on_mouse_up(
                 MouseButton::Left,
-                cx.listener(move |this, _, window, cx| on_click(this, window, cx)),
+                cx.listener(move |this, _, window, cx| {
+                    if this.btn_press.take() != Some(id) {
+                        return;
+                    }
+                    on_click(this, window, cx);
+                }),
+            )
+            .on_mouse_up_out(
+                MouseButton::Left,
+                cx.listener(move |this, _, _, _| {
+                    if this.btn_press == Some(id) {
+                        this.btn_press = None;
+                    }
+                }),
             )
     }
 

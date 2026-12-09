@@ -520,6 +520,7 @@ impl WindowsWindowInner {
         if button == MouseButton::Left {
             note_left_pressed();
             self.state.left_captured.set(true);
+            self.reset_left_up_sent();
             self.arm_left_watch(handle);
             trace_mouse("WM_LBUTTONDOWN");
         }
@@ -558,6 +559,10 @@ impl WindowsWindowInner {
         if button == MouseButton::Left {
             trace_mouse("WM_LBUTTONUP");
             self.end_left_capture(handle);
+            if !self.claim_left_up() {
+                trace_mouse("WM_LBUTTONUP skipped, already sent");
+                return Some(0);
+            }
         } else {
             unsafe { ReleaseCapture().log_err() };
         }
@@ -620,7 +625,10 @@ impl WindowsWindowInner {
 
     fn handle_forced_left_up(&self, handle: HWND) -> Option<isize> {
         trace_mouse("WM_GPUI_FORCE_LEFT_UP");
-        note_left_released();
+        if !self.state.left_captured.get() {
+            note_left_released();
+            return Some(0);
+        }
         self.finish_forced_left_up(handle);
         Some(0)
     }
@@ -656,7 +664,29 @@ impl WindowsWindowInner {
         Some(0)
     }
 
+    fn reset_left_up_sent(&self) {
+        let gate = LeftUpGate {
+            sent: self.state.left_up_sent.get(),
+        }
+        .press();
+        self.state.left_up_sent.set(gate.sent);
+    }
+
+    /// 同一次按下只让第一次松开到达界面.
+    fn claim_left_up(&self) -> bool {
+        let (gate, send) = LeftUpGate {
+            sent: self.state.left_up_sent.get(),
+        }
+        .release();
+        self.state.left_up_sent.set(gate.sent);
+        send
+    }
+
     fn dispatch_synthetic_mouse_up(&self, handle: HWND, button: MouseButton) {
+        if button == MouseButton::Left && !self.claim_left_up() {
+            trace_mouse("synthetic mouse up skipped");
+            return;
+        }
         trace_mouse("synthetic mouse up");
         let scale_factor = self.state.scale_factor.get();
         let click_count = self.state.click_state.current_count.get().max(1);
@@ -1990,6 +2020,28 @@ fn should_use_ime_cursor_position(ctx: HIMC, cursor_pos: usize) -> bool {
     at_cursor_is_input || before_cursor_is_input
 }
 
+/// 同一次左键按下是否已经把松开交给界面.
+/// `sent` 为真时, 后到的真实松开或钩子补发都不再派发.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub(crate) struct LeftUpGate {
+    sent: bool,
+}
+
+impl LeftUpGate {
+    pub(crate) fn press(self) -> Self {
+        Self { sent: false }
+    }
+
+    /// 返回更新后的状态, 以及这次是否应当派发.
+    pub(crate) fn release(self) -> (Self, bool) {
+        if self.sent {
+            (self, false)
+        } else {
+            (Self { sent: true }, true)
+        }
+    }
+}
+
 /// score_sync: 捕获还在, 而这一路信号已经说左键起来.
 pub(crate) fn should_force_release(left_captured: bool, button_down: bool) -> bool {
     left_captured && !button_down
@@ -2177,7 +2229,44 @@ fn notify_frame_changed(handle: HWND) {
 
 #[cfg(test)]
 mod score_sync_button_tests {
-    use super::{resolve_left_button, should_force_release};
+    use super::{resolve_left_button, should_force_release, LeftUpGate};
+
+    #[derive(Clone, Copy)]
+    enum LeftRelease {
+        Forced,
+        Real,
+    }
+
+    /// 与窗口过程同一顺序: 强制松开在捕获已经结束时不再合成, 真实松开总会来认领一次.
+    fn count_left_ups(order: &[LeftRelease]) -> usize {
+        let mut gate = LeftUpGate::default().press();
+        let mut captured = true;
+        let mut sent = 0;
+        for step in order {
+            match step {
+                LeftRelease::Forced => {
+                    if !captured {
+                        continue;
+                    }
+                    captured = false;
+                    let (next, send) = gate.release();
+                    gate = next;
+                    if send {
+                        sent += 1;
+                    }
+                }
+                LeftRelease::Real => {
+                    captured = false;
+                    let (next, send) = gate.release();
+                    gate = next;
+                    if send {
+                        sent += 1;
+                    }
+                }
+            }
+        }
+        sent
+    }
 
     #[test]
     fn force_release_only_when_captured_and_up() {
@@ -2193,5 +2282,38 @@ mod score_sync_button_tests {
         assert!(resolve_left_button(true, true, false));
         assert!(!resolve_left_button(true, false, false));
         assert!(!resolve_left_button(false, true, false));
+    }
+
+    #[test]
+    fn force_then_real_dispatches_once() {
+        assert_eq!(count_left_ups(&[LeftRelease::Forced, LeftRelease::Real]), 1);
+    }
+
+    #[test]
+    fn real_then_force_dispatches_once() {
+        assert_eq!(count_left_ups(&[LeftRelease::Real, LeftRelease::Forced]), 1);
+    }
+
+    #[test]
+    fn only_the_forced_release_still_dispatches() {
+        assert_eq!(count_left_ups(&[LeftRelease::Forced]), 1);
+    }
+
+    #[test]
+    fn the_next_press_arms_another_release() {
+        let mut gate = LeftUpGate::default();
+        gate = gate.press();
+        let (gate, first) = gate.release();
+        let (gate, second) = gate.release();
+        assert!(first);
+        assert!(!second);
+        let (gate, third) = gate.press().release();
+        assert!(third);
+        assert!(gate.sent);
+        assert_eq!(
+            count_left_ups(&[LeftRelease::Forced, LeftRelease::Real])
+                + count_left_ups(&[LeftRelease::Real, LeftRelease::Forced]),
+            2
+        );
     }
 }

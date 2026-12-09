@@ -94,6 +94,8 @@ pub struct WindowsWindowState {
     // score_sync: 左键 SetCapture 之后, 系统抢走捕获时补一次松开.
     pub left_captured: Cell<bool>,
     pub ignore_capture_loss: Cell<bool>,
+    /// 同一次按下已经把松开交给界面. 钩子补发和真实 `WM_LBUTTONUP` 只派发先到的那次.
+    pub left_up_sent: Cell<bool>,
     pub pending_input: RefCell<std::collections::VecDeque<gpui::PlatformInput>>,
 }
 
@@ -201,6 +203,7 @@ impl WindowsWindowState {
             mouse_position: Cell::new(Point::default()),
             left_captured: Cell::new(false),
             ignore_capture_loss: Cell::new(false),
+            left_up_sent: Cell::new(false),
             pending_input: RefCell::new(std::collections::VecDeque::new()),
         })
     }

@@ -184,6 +184,8 @@ pub struct ScoreVideoApp {
     speed_btn_bounds: Bounds<Pixels>,
     /// 倍速菜单悬浮层 bounds (与绝对定位同一坐标系, 对齐蒙版取色器).
     speed_layer_bounds: Bounds<Pixels>,
+    /// 按下时记下的按钮. 松开只认这一次, 重复的松开不再触发.
+    btn_press: Option<&'static str>,
 }
 
 impl ScoreVideoApp {
@@ -237,6 +239,7 @@ impl ScoreVideoApp {
             speed_menu_open: false,
             speed_btn_bounds: Bounds::default(),
             speed_layer_bounds: Bounds::default(),
+            btn_press: None,
         };
         app
     }

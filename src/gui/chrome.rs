@@ -102,6 +102,9 @@ impl ScoreSyncApp {
     ) -> impl IntoElement {
         let entity = cx.entity();
         let tip_hover = tip.clone();
+        let id_down: SharedString = id.into();
+        let id_up = id_down.clone();
+        let id_out = id_down.clone();
         div()
             .id(id)
             .relative()
@@ -140,11 +143,30 @@ impl ScoreSyncApp {
                     this.release_tab_hover(cx);
                 }
             }))
+            .on_mouse_down(
+                MouseButton::Left,
+                cx.listener(move |this, _, _, cx| {
+                    this.btn_press = Some(id_down.clone());
+                    cx.stop_propagation();
+                }),
+            )
             .on_mouse_up(
                 MouseButton::Left,
                 cx.listener(move |this, _, window, cx| {
+                    let press = this.btn_press.take();
+                    if press.as_ref() != Some(&id_up) {
+                        return;
+                    }
                     this.clear_tab_hover(cx);
                     on_click(this, window, cx);
+                }),
+            )
+            .on_mouse_up_out(
+                MouseButton::Left,
+                cx.listener(move |this, _, _, _| {
+                    if this.btn_press.as_ref() == Some(&id_out) {
+                        this.btn_press = None;
+                    }
                 }),
             )
     }

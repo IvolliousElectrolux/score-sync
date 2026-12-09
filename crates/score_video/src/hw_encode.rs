@@ -83,6 +83,36 @@ struct Gpus {
     intel: bool,
 }
 
+/// AVC 硬件编码器 (QSV, NVENC, AMF, Media Foundation, VideoToolbox) 的单边上限.
+/// 任一边超过这个值, 编码器会拒收, 例如 Intel Arc 的 `h264_qsv` 在 4098 宽就失败.
+pub(crate) const AVC_HW_MAX_EDGE: u32 = 4096;
+
+/// 这个硬件编码器能不能编这么大的画面. 软件编码不受限.
+/// HEVC / AV1 沿用启动时的探测结果, 不在这里再卡分辨率.
+pub(crate) fn hw_supports(codec: VideoCodec, encoder: VideoEncoder, w: u32, h: u32) -> bool {
+    if !encoder.is_hardware() {
+        return true;
+    }
+    match codec {
+        VideoCodec::Avc => w.max(h) <= AVC_HW_MAX_EDGE,
+        VideoCodec::Hevc | VideoCodec::Av1 => true,
+    }
+}
+
+/// 探测到的编码器如果吃不下这个分辨率, 换成同编码的软件编码器.
+pub(crate) fn resolve_encoder(
+    detected: VideoEncoder,
+    codec: VideoCodec,
+    w: u32,
+    h: u32,
+) -> VideoEncoder {
+    if detected.is_hardware() && !hw_supports(codec, detected, w, h) {
+        VideoEncoder::Software
+    } else {
+        detected
+    }
+}
+
 /// CRF 14..28 映射到「越大越好」的 40..95, 给 VideoToolbox 和 Media Foundation 用.
 fn quality_percent(crf: u32) -> u32 {
     let crf = crf.clamp(1, 51);
@@ -780,6 +810,42 @@ mod tests {
         assert_eq!(
             encoder_name(VideoCodec::Av1, VideoEncoder::Nvenc),
             Some("av1_nvenc")
+        );
+    }
+
+    #[test]
+    fn avc_hardware_stops_at_4096_on_either_edge() {
+        for encoder in [
+            VideoEncoder::Qsv,
+            VideoEncoder::Nvenc,
+            VideoEncoder::Amf,
+            VideoEncoder::MediaFoundation,
+            VideoEncoder::VideoToolbox,
+        ] {
+            assert!(hw_supports(VideoCodec::Avc, encoder, 4096, 4096));
+            assert!(!hw_supports(VideoCodec::Avc, encoder, 4098, 2000));
+            assert!(!hw_supports(VideoCodec::Avc, encoder, 2000, 4098));
+            assert!(!hw_supports(VideoCodec::Avc, encoder, 5000, 3904));
+            assert!(hw_supports(VideoCodec::Hevc, encoder, 5000, 3904));
+            assert!(hw_supports(VideoCodec::Av1, encoder, 5000, 3904));
+            assert_eq!(
+                resolve_encoder(encoder, VideoCodec::Avc, 5000, 3904),
+                VideoEncoder::Software
+            );
+            assert_eq!(
+                resolve_encoder(encoder, VideoCodec::Hevc, 8192, 8192),
+                encoder
+            );
+        }
+        assert!(hw_supports(
+            VideoCodec::Avc,
+            VideoEncoder::Software,
+            5000,
+            3904
+        ));
+        assert_eq!(
+            resolve_encoder(VideoEncoder::Software, VideoCodec::Avc, 5000, 3904),
+            VideoEncoder::Software
         );
     }
 

@@ -11,7 +11,8 @@
 //!   P 帧, 大约每 30 秒一个关键帧. 不能把同一份关键帧在样品表里重复 N 次再
 //!   `-c copy` 拼接, 拼接时每个重复都会被原样写成一份完整关键帧, 体积按帧数膨胀.
 //!   转场段按帧画. 各段再 `-c copy` 拼起来. 容器和码流都是一帧 1/fps.
-//!   本机硬件编码器可用时, 静止和转场都交给它. 硬件失败则整条时间轴改用同编码的
+//!   本机硬件编码器可用, 且画面不超过该编码的硬件上限时, 静止和转场都交给它.
+//!   AVC 任一边超过 4096 直接改用软件编码器. 硬件中途失败则整条时间轴改用同编码的
 //!   软件编码器, 帧数不变. 两套参数不混在同一次拼接里.
 //! - 没有: 仍按帧写入 stdin, 但先转成编码器要的 nv12 / yuv420p, 不再每帧做 RGBA→YUV.
 
@@ -23,7 +24,9 @@ use std::time::{Duration, Instant};
 
 use image::RgbaImage;
 
-use crate::hw_encode::{select_video_encoder, video_codec_args, VideoEncoder};
+use crate::hw_encode::{
+    AVC_HW_MAX_EDGE, resolve_encoder, select_video_encoder, video_codec_args, VideoEncoder,
+};
 use crate::model::{AudioClip, FadeKind, MaterialItem, Timeline};
 use crate::yuv::{rgba_to_yuv420, Yuv420};
 
@@ -710,6 +713,34 @@ fn push_log_tail(tail: &mut String, text: &str) {
         cut += 1;
     }
     tail.drain(0..cut);
+}
+
+/// 探测结果再按分辨率收一次. 超限时直接用软件编码器, 并给出要显示的原因.
+fn pick_encoder_for(codec: VideoCodec, w: u32, h: u32) -> (VideoEncoder, Option<String>) {
+    let detected = select_video_encoder(codec);
+    let chosen = resolve_encoder(detected, codec, w, h);
+    if chosen == detected {
+        return (chosen, None);
+    }
+    (
+        chosen,
+        Some(format!(
+            "画面 {w}x{h} 超过 AVC 硬件编码上限 {AVC_HW_MAX_EDGE}, 改用 {} (选 HEVC 可走硬件)",
+            VideoEncoder::Software.ffmpeg_name(codec)
+        )),
+    )
+}
+
+/// 错误文本的最后一行有内容的话. 第一行通常只是「ffmpeg 执行失败」.
+fn error_brief(err: &str) -> String {
+    err.lines()
+        .rev()
+        .map(str::trim)
+        .find(|line| !line.is_empty())
+        .unwrap_or("")
+        .chars()
+        .take(180)
+        .collect()
 }
 
 fn os(s: impl Into<String>) -> std::ffi::OsString {
@@ -1470,22 +1501,20 @@ fn encode_held(
     work: &Path,
     tx: &async_channel::Sender<ExportMsg>,
 ) -> Result<(), String> {
-    let encoder = select_video_encoder(opts.codec);
+    let (encoder, limit_note) =
+        pick_encoder_for(opts.codec, even_dim(opts.width), even_dim(opts.height));
+    if let Some(note) = limit_note {
+        let _ = tx.send_blocking(ExportMsg::Progress(note));
+    }
     if encoder.is_hardware() {
         match encode_held_hw(pool, timeline, runs, opts, encoder, out_path, work, tx) {
             Ok(()) => return Ok(()),
             Err(err) if err.contains("缺少图片") => return Err(err),
             Err(err) => {
-                let brief = err
-                    .lines()
-                    .next()
-                    .unwrap_or("")
-                    .chars()
-                    .take(180)
-                    .collect::<String>();
                 let _ = tx.send_blocking(ExportMsg::Progress(format!(
-                    "硬件编码失败, 改用 {}: {brief}",
-                    VideoEncoder::Software.ffmpeg_name(opts.codec)
+                    "硬件编码失败, 改用 {}: {}",
+                    VideoEncoder::Software.ffmpeg_name(opts.codec),
+                    error_brief(&err)
                 )));
             }
         }
@@ -1667,7 +1696,11 @@ fn encode_cfr(
     tx: &async_channel::Sender<ExportMsg>,
 ) -> Result<(), String> {
     let _ = tx.send_blocking(ExportMsg::Progress("检测本机视频编码器...".to_string()));
-    let encoder = select_video_encoder(opts.codec);
+    let (encoder, limit_note) =
+        pick_encoder_for(opts.codec, even_dim(opts.width), even_dim(opts.height));
+    if let Some(note) = limit_note {
+        let _ = tx.send_blocking(ExportMsg::Progress(note));
+    }
     let _ = tx.send_blocking(ExportMsg::Progress(format!(
         "编码 {} 帧 ({}, {}), {} 页切点...",
         total_frames,
@@ -1689,8 +1722,9 @@ fn encode_cfr(
         Err(err) if err.retryable && encoder.is_hardware() => {
             let software = VideoEncoder::Software;
             let _ = tx.send_blocking(ExportMsg::Progress(format!(
-                "硬件编码失败, 改用 {}...",
-                software.ffmpeg_name(opts.codec)
+                "硬件编码失败, 改用 {}: {}",
+                software.ffmpeg_name(opts.codec),
+                error_brief(&err.message)
             )));
             encode_raw_video(
                 pool,
@@ -1849,6 +1883,16 @@ mod tests {
         args.iter()
             .map(|arg| arg.to_string_lossy().into_owned())
             .collect()
+    }
+
+    #[test]
+    fn error_brief_keeps_the_last_real_line() {
+        let err = "ffmpeg 执行失败 (按页编码):\n退出码 Some(-40):\n[h264_qsv] Selected ratecontrol mode is unsupported\n";
+        assert_eq!(
+            error_brief(err),
+            "[h264_qsv] Selected ratecontrol mode is unsupported"
+        );
+        assert_eq!(error_brief("   \n"), "");
     }
 
     #[test]

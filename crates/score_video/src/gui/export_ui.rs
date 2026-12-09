@@ -255,6 +255,18 @@ impl ScoreVideoApp {
                                 "正在检测本机的 HEVC / AV1 硬件编码器..."
                             }),
                     )
+                    .when(w.max(h) > crate::hw_encode::AVC_HW_MAX_EDGE, |row| {
+                        row.child(
+                            div()
+                                .text_xs()
+                                .text_color(rgb(0xfbbf24))
+                                .child(format!(
+                                    "AVC 超过 {} 像素只能用 CPU 编码, 较慢; 多数播放器和硬件解码器对 AVC 超 {} 也支持不佳, 推荐 HEVC",
+                                    crate::hw_encode::AVC_HW_MAX_EDGE,
+                                    crate::hw_encode::AVC_HW_MAX_EDGE
+                                )),
+                        )
+                    })
                     .child(
                         div()
                             .flex()
