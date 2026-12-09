@@ -526,7 +526,7 @@ impl ScoreVideoApp {
                                 origin: point(ox + px((dw - idw) * 0.5), oy + px((dh - idh) * 0.5)),
                                 size: size(px(idw), px(idh)),
                             };
-                            let _ = window.paint_image(
+                            ui_kit::paint_image_logged(window, 
                                 img_bounds,
                                 img_bounds,
                                 Corners::default(),

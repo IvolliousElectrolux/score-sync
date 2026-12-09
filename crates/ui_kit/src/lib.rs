@@ -1,9 +1,16 @@
 //! 主题, 语言, 菜单键位提示. 主程序和各个嵌入面板共用.
 
 mod busy;
+mod diag;
 mod i18n;
 mod pointer_grab;
 mod theme;
+
+pub use diag::{
+    drop_gpu_image, no_view_lod, paint_image_logged, paint_image_transformed_logged,
+    pinch_zoom_factor, scroll_zoom_factor, scroll_zoom_factor_axis, skip_atlas_drop, tile_mode_packed,
+    trace_paint, trace_paint_enabled,
+};
 
 pub use busy::{busy_count, BusyGuard};
 pub use pointer_grab::{button_keeps_grab, in_pointer_grab, install_pointer_grab, PointerGrab};

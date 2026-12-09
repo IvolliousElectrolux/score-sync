@@ -98,7 +98,8 @@ pub(crate) use gpui::prelude::*;
 pub(crate) use gpui::{
     canvas, div, point, px, quad, rgb, size, App, Bounds, Context, CursorStyle, DispatchPhase,
     DisplayId, Div, Entity, ExternalPaths, FocusHandle, Focusable, InteractiveElement, IntoElement,
-    MouseButton, MouseDownEvent, MouseMoveEvent, MouseUpEvent, Pixels, Point, Render, RenderImage,
+    MouseButton, MouseDownEvent, MouseMoveEvent, MouseUpEvent, PinchEvent, Pixels, Point, Render,
+    RenderImage,
     ScrollDelta, ScrollEvent, ScrollHandle, SharedString, Stateful, StatefulInteractiveElement,
     Styled, Window, WindowBounds, WindowOptions,
 };
@@ -210,6 +211,7 @@ pub(crate) struct ScoreSyncApp {
     header_btn_bounds: HashMap<String, Bounds<Pixels>>,
     /// 最近一帧窗口客户区, 悬浮提示夹紧用
     viewport_w: f32,
+    device_scale: f32,
     viewport_h: f32,
     /// 原子块 y0-y1 行内编辑
     edit_y_input: Entity<TextInput>,
@@ -531,6 +533,7 @@ impl ScoreSyncApp {
             tooltip_warm_gen: 0,
             header_btn_bounds: HashMap::new(),
             viewport_w: 0.0,
+            device_scale: 1.0,
             viewport_h: 0.0,
             edit_y_input,
             region_y_edit: None,
@@ -699,6 +702,10 @@ impl Render for ScoreSyncApp {
         self.flush_gpu_drops(window, cx);
         self.viewport_w = f32::from(window.viewport_size().width);
         self.viewport_h = f32::from(window.viewport_size().height);
+        let scale = window.scale_factor();
+        if scale.is_finite() && scale > 0.05 {
+            self.device_scale = scale;
+        }
         let canvas_side =
             f32::from(self.view_bounds.size.width).max(f32::from(self.view_bounds.size.height));
         let side = if canvas_side >= 64.0 {
@@ -707,8 +714,15 @@ impl Render for ScoreSyncApp {
             self.viewport_w.max(self.viewport_h)
         };
         if side >= 64.0 {
-            self.doc.set_display_max_side(side.round() as u32);
+            self.doc
+                .set_display_max_side((side * self.device_scale).round() as u32);
         }
+        let device_scale = self.device_scale;
+        let window_active = window.is_window_active();
+        self.mask_tool.update(cx, |m, cx| {
+            m.set_device_scale(device_scale);
+            m.end_drag_if_window_inactive(window_active, cx);
+        });
         self.sync_view_lod(cx);
         let title_core: SharedString = if let Some(page) = self.doc.current_page() {
             format!(

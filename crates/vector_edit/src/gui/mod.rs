@@ -1979,7 +1979,7 @@ impl Render for VectorEditApp {
         }
         self.consider_raster(window, cx);
         for img in self.take_gpu_drops() {
-            let _ = window.drop_image(img);
+            ui_kit::drop_gpu_image(window, img);
         }
         if !self.standalone {
             return self

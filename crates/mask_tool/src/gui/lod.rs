@@ -72,11 +72,22 @@ impl MaskToolApp {
     pub(super) fn sync_view_lod(&mut self, cx: &mut Context<Self>) {
         let vw = f32::from(self.view_bounds.size.width);
         let vh = f32::from(self.view_bounds.size.height);
+        if ui_kit::no_view_lod() {
+            if !self.view_detail.is_empty() || self.detail_pending.is_some() {
+                self.clear_view_detail();
+            }
+            return;
+        }
         if vw < 8.0 || vh < 8.0 || self.img_w == 0 || self.img_h == 0 {
             return;
         }
+        let device_scale = if self.device_scale.is_finite() && self.device_scale > 0.05 {
+            self.device_scale
+        } else {
+            1.0
+        };
         if self.block_tiles.is_empty() {
-            self.sync_single_image_lod(cx, vw, vh);
+            self.sync_single_image_lod(cx, vw, vh, device_scale);
             return;
         }
         let xform = self.xform();
@@ -85,7 +96,7 @@ impl MaskToolApp {
         } else {
             1.0
         };
-        let screen_per = xform.scale * cs;
+        let screen_per = xform.scale * cs * device_scale;
         let (ax, ay) = xform.screen_to_image(0.0, 0.0);
         let (bx, by) = xform.screen_to_image(vw, vh);
         let placed = placed_pieces(
@@ -235,7 +246,7 @@ impl MaskToolApp {
         .detach();
     }
 
-    fn sync_single_image_lod(&mut self, cx: &mut Context<Self>, vw: f32, vh: f32) {
+    fn sync_single_image_lod(&mut self, cx: &mut Context<Self>, vw: f32, vh: f32, device_scale: f32) {
         let Some(rgb) = self.rgb_image.as_ref() else {
             if !self.view_detail.is_empty() || self.detail_pending.is_some() {
                 self.clear_view_detail();
@@ -256,7 +267,8 @@ impl MaskToolApp {
             })
             .unwrap_or(rw as f32);
         let density = render_w / self.img_w.max(1) as f32;
-        if xform.scale <= density * LOD_DENSITY_SLACK {
+        let screen_per = xform.scale * device_scale;
+        if screen_per <= density * LOD_DENSITY_SLACK {
             if !self.view_detail.is_empty() || self.detail_pending.is_some() {
                 self.clear_view_detail();
             }
@@ -299,20 +311,17 @@ impl MaskToolApp {
         };
         let src_w = source_span(job.w, self.img_w.max(1), rw);
         let src_h = source_span(job.h, self.img_h.max(1), rh);
-        job.tex_w = (((job.w as f32) * xform.scale.min(1.0)).round() as u32)
-            .min(src_w)
-            .max(1);
-        job.tex_h = (((job.h as f32) * xform.scale.min(1.0)).round() as u32)
-            .min(src_h)
-            .max(1);
+        let cap = screen_per.min(1.0);
+        job.tex_w = (((job.w as f32) * cap).round() as u32).min(src_w).max(1);
+        job.tex_h = (((job.h as f32) * cap).round() as u32).min(src_h).max(1);
         job.logical_w = self.img_w.max(1);
         job.logical_h = self.img_h.max(1);
         job.page_w = rw;
         job.page_h = rh;
         job.flat = true;
         let mut vis_need = vis;
-        vis_need.tex_w = (((vis_need.w as f32) * xform.scale.min(1.0)).round() as u32).max(1);
-        vis_need.tex_h = (((vis_need.h as f32) * xform.scale.min(1.0)).round() as u32).max(1);
+        vis_need.tex_w = (((vis_need.w as f32) * cap).round() as u32).max(1);
+        vis_need.tex_h = (((vis_need.h as f32) * cap).round() as u32).max(1);
         if self.detail_covers(&vis_need) {
             return;
         }

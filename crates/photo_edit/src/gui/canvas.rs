@@ -286,7 +286,7 @@ impl PhotoEditApp {
                         };
                         let paint_img = |window: &mut Window, b: Bounds<gpui::Pixels>, tex, xf: &Option<TransformationMatrix>| {
                             if let Some(xf) = xf {
-                                let _ = window.paint_image_transformed(
+                                ui_kit::paint_image_transformed_logged(window, 
                                     b,
                                     b,
                                     Corners::default(),
@@ -296,7 +296,7 @@ impl PhotoEditApp {
                                     *xf,
                                 );
                             } else {
-                                let _ = window.paint_image(b,
+                                ui_kit::paint_image_logged(window, b,
 b, Corners::default(), tex, 0, false);
                             }
                         };
@@ -1728,11 +1728,6 @@ b, Corners::default(), tex, 0, false);
             return;
         }
         if apply_bg::is_primary_mod(&ev.modifiers) {
-            let zoom_delta = if delta_y.abs() > 0.01 {
-                delta_y
-            } else {
-                delta_x
-            };
             let sx = f32::from(ev.position.x) - f32::from(self.view_bounds.origin.x);
             let sy = f32::from(ev.position.y) - f32::from(self.view_bounds.origin.y);
             let old = self.view_xform();
@@ -1749,7 +1744,7 @@ b, Corners::default(), tex, 0, false);
             } else {
                 1.0
             };
-            let factor = if zoom_delta > 0.0 { 1.15 } else { 1.0 / 1.15 };
+            let factor = ui_kit::scroll_zoom_factor(ev.delta);
             let current_zoom = if self.user_zoomed { self.zoom } else { 1.0 };
             self.user_zoomed = true;
             self.zoom = (current_zoom * factor).clamp(0.05, 40.0);

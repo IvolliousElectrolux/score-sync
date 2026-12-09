@@ -86,6 +86,7 @@ impl ViewLod {
         img_w: u32,
         img_h: u32,
         pad: f32,
+        device_scale: f32,
     ) -> Self {
         let img_w = img_w.max(1);
         let img_h = img_h.max(1);
@@ -115,8 +116,13 @@ impl ViewLod {
         let h = ((y1.ceil() as u32).saturating_sub(y))
             .max(1)
             .min(img_h.saturating_sub(y));
-        // 贴图像素 = 该矩形的屏幕大小, 但不超过原图 1:1.
-        let cap = xform.scale.min(1.0).max(0.0001);
+        // 贴图像素 = 该矩形的物理屏幕大小, 但不超过原图 1:1.
+        let device_scale = if device_scale.is_finite() && device_scale > 0.05 {
+            device_scale
+        } else {
+            1.0
+        };
+        let cap = (xform.scale * device_scale).min(1.0).max(0.0001);
         let tex_w = ((w as f32) * cap).round().max(1.0) as u32;
         let tex_h = ((h as f32) * cap).round().max(1.0) as u32;
         Self {
@@ -150,9 +156,15 @@ impl ViewLod {
         img_w: u32,
         img_h: u32,
         pad: f32,
+        device_scale: f32,
     ) -> Self {
-        let mut lod = Self::compute(xform, view_w, view_h, img_w, img_h, pad);
-        let cap = xform.scale.max(0.0001);
+        let mut lod = Self::compute(xform, view_w, view_h, img_w, img_h, pad, device_scale);
+        let device_scale = if device_scale.is_finite() && device_scale > 0.05 {
+            device_scale
+        } else {
+            1.0
+        };
+        let cap = (xform.scale * device_scale).max(0.0001);
         let (tw, th) = Self::uniform_tex(lod.w as f32, lod.h as f32, cap, 4096.0);
         lod.tex_w = tw;
         lod.tex_h = th;
@@ -581,11 +593,6 @@ impl ScoreSyncApp {
             ScrollDelta::Lines(l) => (l.x * 30.0, l.y * 30.0),
         };
         if is_primary_mod(&event.modifiers) {
-            let zoom_delta = if delta_y.abs() > 0.01 {
-                delta_y
-            } else {
-                delta_x
-            };
             let (sx, sy) = self.screen_in_view(event.position);
             let xform = self.xform();
             let (ix, iy) = xform.screen_to_image(sx, sy);
@@ -598,7 +605,7 @@ impl ScoreSyncApp {
             } else {
                 1.0
             };
-            let factor = if zoom_delta > 0.0 { 1.15 } else { 1.0 / 1.15 };
+            let factor = ui_kit::scroll_zoom_factor(event.delta);
             let current_zoom = if self.user_zoomed { self.zoom } else { 1.0 };
             self.user_zoomed = true;
             self.zoom = (current_zoom * factor).clamp(0.05, 40.0);
@@ -625,6 +632,38 @@ impl ScoreSyncApp {
             self.clamp_pan();
             cx.notify();
         }
+    }
+
+    pub(super) fn on_pinch(
+        &mut self,
+        event: &PinchEvent,
+        _window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        if self.dialog.is_some() || self.img_w == 0 || self.img_h == 0 {
+            return;
+        }
+        let factor = ui_kit::pinch_zoom_factor(event.delta);
+        if (factor - 1.0).abs() < 0.0001 {
+            return;
+        }
+        let (sx, sy) = self.screen_in_view(event.position);
+        let xform = self.xform();
+        let (ix, iy) = xform.screen_to_image(sx, sy);
+        let vw = f32::from(self.view_bounds.size.width);
+        let vh = f32::from(self.view_bounds.size.height);
+        let fit = (vw / self.img_w as f32)
+            .min(vh / self.img_h as f32)
+            .max(0.0001);
+        let current_zoom = if self.user_zoomed { self.zoom } else { 1.0 };
+        self.user_zoomed = true;
+        self.zoom = (current_zoom * factor).clamp(0.05, 40.0);
+        let new_scale = fit * self.zoom;
+        self.pan.x = sx - (vw - self.img_w as f32 * new_scale) * 0.5 - ix * new_scale;
+        self.pan.y = sy - (vh - self.img_h as f32 * new_scale) * 0.5 - iy * new_scale;
+        self.clamp_pan();
+        cx.notify();
+        cx.stop_propagation();
     }
 
     pub(super) fn on_view_double_click(&mut self, event: &MouseDownEvent, cx: &mut Context<Self>) {
@@ -717,6 +756,7 @@ impl ScoreSyncApp {
             .on_mouse_move(cx.listener(Self::on_view_mouse_move))
             .on_mouse_up(MouseButton::Left, cx.listener(Self::on_view_mouse_up))
             .on_scroll(cx.listener(Self::on_scroll))
+            .on_pinch(cx.listener(Self::on_pinch))
             .on_drop(cx.listener(|this, paths: &ExternalPaths, _, cx| {
                 let list: Vec<PathBuf> = paths
                     .paths()
@@ -768,7 +808,7 @@ impl ScoreSyncApp {
                                     px(img_h as f32 * xform.scale),
                                 ),
                             };
-                            let _ = window.paint_image(
+                            ui_kit::paint_image_logged(window, 
                                 img_bounds,
                                 img_bounds,
                                 gpui::Corners::default(),
@@ -786,7 +826,7 @@ impl ScoreSyncApp {
                                 b.origin.x = bounds.origin.x + b.origin.x;
                                 b.origin.y = bounds.origin.y + b.origin.y;
                                 let b = snap_device_bounds(b, device_scale);
-                                let _ = window.paint_image(
+                                ui_kit::paint_image_logged(window, 
                                     b,
                                     b,
                                     gpui::Corners::default(),
@@ -807,7 +847,7 @@ impl ScoreSyncApp {
                                         px(img_h as f32 * xform.scale),
                                     ),
                                 };
-                                let _ = window.paint_image(
+                                ui_kit::paint_image_logged(window, 
                                     img_bounds,
                                     img_bounds,
                                     gpui::Corners::default(),
@@ -992,7 +1032,7 @@ mod tests {
     #[test]
     fn view_lod_at_fit_covers_full_page_at_window_pixels() {
         let xform = ViewXform::compute(4500.0, 6000.0, 1400.0, 900.0, 1.0, point(0.0, 0.0), false);
-        let lod = ViewLod::compute(&xform, 1400.0, 900.0, 4500, 6000, 0.0);
+        let lod = ViewLod::compute(&xform, 1400.0, 900.0, 4500, 6000, 0.0, 1.0);
         assert!(lod.is_full_page(4500, 6000));
         assert!(lod.tex_w as f32 <= 1400.0 * 1.05);
         assert!(lod.tex_h as f32 <= 900.0 * 1.05);
@@ -1007,7 +1047,7 @@ mod tests {
         let zoom = 2.0 / fit;
         let xform = ViewXform::compute(4500.0, 6000.0, 1400.0, 900.0, zoom, point(0.0, 0.0), true);
         assert!((xform.scale - 2.0).abs() < 0.05);
-        let vis = ViewLod::compute(&xform, 1400.0, 900.0, 4500, 6000, 0.0);
+        let vis = ViewLod::compute(&xform, 1400.0, 900.0, 4500, 6000, 0.0, 1.0);
         assert!(vis.w < 4500 || vis.h < 6000);
         assert_eq!(vis.tex_w, vis.w);
         assert_eq!(vis.tex_h, vis.h);
@@ -1017,8 +1057,8 @@ mod tests {
     #[test]
     fn view_lod_covers_padded_block() {
         let xform = ViewXform::compute(2000.0, 2000.0, 400.0, 400.0, 4.0, point(0.0, 0.0), true);
-        let padded = ViewLod::compute(&xform, 400.0, 400.0, 2000, 2000, 0.25);
-        let vis = ViewLod::compute(&xform, 400.0, 400.0, 2000, 2000, 0.0);
+        let padded = ViewLod::compute(&xform, 400.0, 400.0, 2000, 2000, 0.25, 1.0);
+        let vis = ViewLod::compute(&xform, 400.0, 400.0, 2000, 2000, 0.0, 1.0);
         assert!(padded.covers(&vis));
         let shifted = ViewLod {
             x: padded.x.saturating_add(padded.w),

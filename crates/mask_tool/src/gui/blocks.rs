@@ -419,6 +419,99 @@ fn rgba_to_render_image_raw(rgba: &image::RgbaImage) -> Arc<RenderImage> {
     Arc::new(RenderImage::new(smallvec![Frame::new(img)]))
 }
 
+/// 一个组合的分块缩略图, 纵向排进同一张 GPU 纹理. 块与块之间留 2 像素, 避免采样串色.
+#[derive(Clone)]
+pub(crate) struct PackedSheet {
+    pub image: Arc<RenderImage>,
+    tex_w: u32,
+    tex_h: u32,
+    slots: Vec<PackedSlot>,
+}
+
+#[derive(Clone)]
+struct PackedSlot {
+    region_id: String,
+    x: u32,
+    y: u32,
+    w: u32,
+    h: u32,
+}
+
+impl PackedSheet {
+    pub(crate) fn image_bounds(
+        &self,
+        region_id: &str,
+        piece: Bounds<Pixels>,
+    ) -> Option<Bounds<Pixels>> {
+        let slot = self.slots.iter().find(|s| s.region_id == region_id)?;
+        if slot.w == 0 || slot.h == 0 || self.tex_w == 0 || self.tex_h == 0 {
+            return None;
+        }
+        let pw = f32::from(piece.size.width);
+        let ph = f32::from(piece.size.height);
+        let px0 = f32::from(piece.origin.x);
+        let py0 = f32::from(piece.origin.y);
+        let full_w = pw * self.tex_w as f32 / slot.w as f32;
+        let full_h = ph * self.tex_h as f32 / slot.h as f32;
+        Some(Bounds {
+            origin: point(
+                px(px0 - pw * slot.x as f32 / slot.w as f32),
+                px(py0 - ph * slot.y as f32 / slot.h as f32),
+            ),
+            size: size(px(full_w), px(full_h)),
+        })
+    }
+}
+
+fn pack_block_thumbs(tiles: &[BlockTile]) -> Option<PackedSheet> {
+    if tiles.is_empty() {
+        return None;
+    }
+    const GAP: u32 = 2;
+    let tex_w = tiles.iter().map(|t| t.thumb.width()).max().unwrap_or(1).max(1);
+    let mut y = 0u32;
+    let mut slots = Vec::with_capacity(tiles.len());
+    for tile in tiles {
+        let (w, h) = tile.thumb.dimensions();
+        let h = h.max(1);
+        let w = w.max(1);
+        slots.push(PackedSlot {
+            region_id: tile.region_id.clone(),
+            x: 0,
+            y,
+            w,
+            h,
+        });
+        y = y.saturating_add(h).saturating_add(GAP);
+    }
+    let tex_h = y.saturating_sub(GAP).max(1);
+    let mut rgb = image::RgbImage::from_pixel(tex_w, tex_h, image::Rgb([255, 255, 255]));
+    for (tile, slot) in tiles.iter().zip(slots.iter()) {
+        blit_rgb(&mut rgb, &tile.thumb, slot.x, slot.y);
+    }
+    Some(PackedSheet {
+        image: rgb_to_render_image_raw(&rgb),
+        tex_w,
+        tex_h,
+        slots,
+    })
+}
+
+fn blit_rgb(dst: &mut image::RgbImage, src: &image::RgbImage, x: u32, y: u32) {
+    let dw = dst.width();
+    let dh = dst.height();
+    let sw = src.width().min(dw.saturating_sub(x));
+    let sh = src.height().min(dh.saturating_sub(y));
+    let src_buf: &[u8] = src;
+    let dst_buf: &mut [u8] = dst;
+    let row = sw as usize * 3;
+    for row_i in 0..sh {
+        let s = row_i as usize * src.width() as usize * 3;
+        let d = ((y + row_i) as usize * dw as usize + x as usize) * 3;
+        dst_buf[d..d + row].copy_from_slice(&src_buf[s..s + row]);
+    }
+}
+
 fn rgb_to_render_image_raw(rgb: &image::RgbImage) -> Arc<RenderImage> {
     let (w, h) = rgb.dimensions();
     let src = rgb.as_raw();
@@ -508,6 +601,9 @@ impl MaskToolApp {
         self.clear_view_detail();
         let old_tiles = std::mem::take(&mut self.block_tiles);
         let old_bg = self.block_bg.take();
+        if let Some(old) = self.packed_sheet.take() {
+            self.retire_gpu_image(Some(old.image));
+        }
         for t in old_tiles {
             self.retire_gpu_image(Some(t.image));
         }
@@ -520,6 +616,11 @@ impl MaskToolApp {
                 self.retire_gpu_image(Some(old.image));
             }
         }
+        self.packed_sheet = if ui_kit::tile_mode_packed() {
+            pack_block_thumbs(&tiles)
+        } else {
+            None
+        };
         self.block_tiles = tiles;
         self.block_bg = bg;
         // 预览始终分三层画 (底色贴图 / 分块贴图 / 画迹), 画布尺寸跟

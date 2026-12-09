@@ -1338,7 +1338,7 @@ impl Render for PhotoEditApp {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         self.watch_layer_clip(window, cx);
         for img in self.take_gpu_drops() {
-            let _ = window.drop_image(img);
+            ui_kit::drop_gpu_image(window, img);
         }
         if !self.standalone {
             return self

@@ -754,7 +754,7 @@ impl ScoreSyncApp {
         pending.extend(self.photo_edit.update(cx, |p, _| p.take_gpu_drops()));
         let n = pending.len().min(PER_FRAME);
         for img in pending.drain(..n) {
-            let _ = window.drop_image(img);
+            ui_kit::drop_gpu_image(window, img);
         }
         let more = !pending.is_empty();
         self.gpu_drop = pending;
@@ -877,9 +877,18 @@ impl ScoreSyncApp {
     /// 视口内贴图对齐窗口像素: 预览代理够用就用整页; 放大超过代理密度则
     /// 从原图裁一块 ≈ 窗口大小的图 (不超过原图 1:1).
     pub(super) fn sync_view_lod(&mut self, cx: &mut Context<Self>) {
+        if ui_kit::no_view_lod() {
+            self.restore_fit_lod();
+            return;
+        }
         if self.side_tool == SideTool::Mask || self.side_tool == SideTool::Video {
             return;
         }
+        let device_scale = if self.device_scale.is_finite() && self.device_scale > 0.05 {
+            self.device_scale
+        } else {
+            1.0
+        };
         let vw = f32::from(self.view_bounds.size.width);
         let vh = f32::from(self.view_bounds.size.height);
         if vw < 8.0 || vh < 8.0 || self.img_w == 0 || self.img_h == 0 {
@@ -903,11 +912,11 @@ impl ScoreSyncApp {
         let proxy_scale = (proxy.width() as f32 / orig_w as f32)
             .max(proxy.height() as f32 / orig_h as f32)
             .max(0.0001);
-        if xform.scale <= proxy_scale * 1.02 {
+        if xform.scale * device_scale <= proxy_scale * 1.02 {
             self.restore_fit_lod();
             return;
         }
-        let vis = super::canvas::ViewLod::compute(&xform, vw, vh, orig_w, orig_h, 0.0);
+        let vis = super::canvas::ViewLod::compute(&xform, vw, vh, orig_w, orig_h, 0.0, device_scale);
         if let Some(cur) = self.view_lod {
             if !self.lod_is_fit && cur.covers(&vis) && self.render_image.is_some() {
                 return;
@@ -918,7 +927,8 @@ impl ScoreSyncApp {
                 return;
             }
         }
-        let need = super::canvas::ViewLod::compute(&xform, vw, vh, orig_w, orig_h, 0.22);
+        let need =
+            super::canvas::ViewLod::compute(&xform, vw, vh, orig_w, orig_h, 0.22, device_scale);
         self.lod_gen = self.lod_gen.wrapping_add(1);
         let gen = self.lod_gen;
         self.lod_pending = Some(need);
@@ -978,6 +988,11 @@ impl ScoreSyncApp {
 
     /// 矢量页放大后按视口 point 矩形重新光栅, 不裁预览位图.
     fn sync_vector_view_lod(&mut self, cx: &mut Context<Self>) {
+        let device_scale = if self.device_scale.is_finite() && self.device_scale > 0.05 {
+            self.device_scale
+        } else {
+            1.0
+        };
         let vw = f32::from(self.view_bounds.size.width);
         let vh = f32::from(self.view_bounds.size.height);
         let Some(page) = self.doc.current_page() else {
@@ -995,11 +1010,12 @@ impl ScoreSyncApp {
         let proxy_scale = (proxy.width() as f32 / orig_w as f32)
             .max(proxy.height() as f32 / orig_h as f32)
             .max(0.0001);
-        if xform.scale <= proxy_scale * 1.02 {
+        if xform.scale * device_scale <= proxy_scale * 1.02 {
             self.restore_fit_lod();
             return;
         }
-        let vis = super::canvas::ViewLod::compute_sharp(&xform, vw, vh, orig_w, orig_h, 0.0);
+        let vis =
+            super::canvas::ViewLod::compute_sharp(&xform, vw, vh, orig_w, orig_h, 0.0, device_scale);
         if let Some(cur) = self.view_lod {
             if !self.lod_is_fit && cur.covers(&vis) && self.render_image.is_some() {
                 return;
@@ -1010,7 +1026,9 @@ impl ScoreSyncApp {
                 return;
             }
         }
-        let need = super::canvas::ViewLod::compute_sharp(&xform, vw, vh, orig_w, orig_h, 0.22);
+        let need = super::canvas::ViewLod::compute_sharp(
+            &xform, vw, vh, orig_w, orig_h, 0.22, device_scale,
+        );
         self.lod_gen = self.lod_gen.wrapping_add(1);
         let gen = self.lod_gen;
         self.lod_pending = Some(need);

@@ -3,7 +3,7 @@ resolver = "2"
 members = [".", "crates/apply_bg", "crates/mask_tool", "crates/score_video", "crates/photo_edit", "crates/vector_edit", "crates/ui_kit"]
 
 [workspace.package]
-version = "1.11.3"
+version = "1.11.4"
 edition = "2021"
 license = "MIT"
 
@@ -55,6 +55,7 @@ gpui-pre = { path = "patches/gpui-pre-0.3.16" }
 gpui-pre-windows = { path = "patches/gpui-pre-windows-0.3.16" }
 gpui-pre-d3d11 = { path = "patches/gpui-pre-d3d11-0.3.16" }
 gpui-pre-macos = { path = "patches/gpui-pre-macos-0.3.16" }
+gpui-pre-apple = { path = "patches/gpui-pre-apple-0.3.16" }
 
 # 日常 `cargo run -r`: 够快, 链接不再拖到数分钟.
 [profile.release]

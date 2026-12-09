@@ -1590,7 +1590,7 @@ impl ScoreSyncApp {
                                     },
                                     move |bounds, _, window, _| {
                                         if let Some(ref img) = sb_img {
-                                            let _ = window.paint_image(
+                                            ui_kit::paint_image_logged(window, 
                                                 Bounds {
                                                     origin: bounds.origin,
                                                     size: bounds.size,
@@ -1683,7 +1683,7 @@ impl ScoreSyncApp {
                                     },
                                     move |bounds, _, window, _| {
                                         if let Some(ref img) = hue_img {
-                                            let _ = window.paint_image(
+                                            ui_kit::paint_image_logged(window, 
                                                 Bounds {
                                                     origin: bounds.origin,
                                                     size: bounds.size,
@@ -1864,7 +1864,7 @@ impl ScoreSyncApp {
                 let dh = ih * fit;
                 let ox = bounds.origin.x + px((vw - dw) * 0.5);
                 let oy = bounds.origin.y + px((vh - dh) * 0.5);
-                let _ = window.paint_image(
+                ui_kit::paint_image_logged(window, 
                     Bounds {
                         origin: point(ox, oy),
                         size: size(px(dw), px(dh)),

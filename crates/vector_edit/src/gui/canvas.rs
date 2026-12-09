@@ -134,7 +134,7 @@ impl VectorEditApp {
                                 xform.doc_bounds(bounds, *x, *y, *w, *h),
                                 device_scale,
                             );
-                            let _ = window.paint_image(
+                            ui_kit::paint_image_logged(window, 
                                 b,
                                 b,
                                 gpui::Corners::default(),
@@ -157,7 +157,7 @@ impl VectorEditApp {
                                 xform.doc_bounds(bounds, *x, *y, *w, *h),
                                 device_scale,
                             );
-                            let _ = window.paint_image(
+                            ui_kit::paint_image_logged(window, 
                                 b,
                                 b,
                                 gpui::Corners::default(),
@@ -1346,7 +1346,7 @@ impl VectorEditApp {
         if apply_bg::is_primary_mod(&ev.modifiers) {
             let (doc_x, doc_y) = self.doc_pt(f32::from(ev.position.x), f32::from(ev.position.y));
             self.lock_user_view();
-            let factor = if wheel > 0.0 { 1.12 } else { 1.0 / 1.12 };
+            let factor = ui_kit::scroll_zoom_factor(ev.delta);
             let new_scale = (self.zoom * factor).clamp(0.05, 48.0);
             let vx = f32::from(ev.position.x) - f32::from(self.view_bounds.origin.x);
             let vy = f32::from(ev.position.y) - f32::from(self.view_bounds.origin.y);

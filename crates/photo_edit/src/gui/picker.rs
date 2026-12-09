@@ -388,7 +388,7 @@ impl PhotoEditApp {
                                     },
                                     move |bounds, _, window, _| {
                                         if let Some(ref img) = sb_img {
-                                            let _ = window.paint_image(
+                                            ui_kit::paint_image_logged(window, 
                                                 bounds,
                                                 bounds,
                                                 Corners::default(),
@@ -453,7 +453,7 @@ impl PhotoEditApp {
                                     },
                                     move |bounds, _, window, _| {
                                         if let Some(ref img) = hue_img {
-                                            let _ = window.paint_image(
+                                            ui_kit::paint_image_logged(window, 
                                                 bounds,
                                                 bounds,
                                                 Corners::default(),

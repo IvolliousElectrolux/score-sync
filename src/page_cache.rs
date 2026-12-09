@@ -480,7 +480,11 @@ pub fn available_memory_bytes() -> u64 {
     {
         windows_available_memory().unwrap_or(2 * 1024 * 1024 * 1024)
     }
-    #[cfg(not(windows))]
+    #[cfg(target_os = "macos")]
+    {
+        macos_available_memory().unwrap_or(2 * 1024 * 1024 * 1024)
+    }
+    #[cfg(not(any(windows, target_os = "macos")))]
     {
         2 * 1024 * 1024 * 1024
     }
@@ -517,6 +521,14 @@ pub fn set_background_thread_priority() {
         const THREAD_PRIORITY_BELOW_NORMAL: i32 = -1;
         let _ = SetThreadPriority(GetCurrentThread(), THREAD_PRIORITY_BELOW_NORMAL);
     }
+    #[cfg(target_os = "macos")]
+    unsafe {
+        const QOS_CLASS_BACKGROUND: u32 = 0x09;
+        extern "C" {
+            fn pthread_set_qos_class_self_np(class: u32, relative: i32) -> i32;
+        }
+        let _ = pthread_set_qos_class_self_np(QOS_CLASS_BACKGROUND, 0);
+    }
 }
 
 #[cfg(windows)]
@@ -532,6 +544,80 @@ pub fn concurrency_for_peak(peak_bytes: u64) -> usize {
     let budget = (avail as f64 * 0.45) as u64;
     let peak = peak_bytes.max(64 * 1024 * 1024);
     ((budget / peak).max(1) as usize).clamp(1, 4)
+}
+
+#[cfg(target_os = "macos")]
+fn macos_available_memory() -> Option<u64> {
+    #[repr(C)]
+    struct VmStatistics64 {
+        free_count: u32,
+        active_count: u32,
+        inactive_count: u32,
+        wire_count: u32,
+        zero_fill_count: u64,
+        reactivations: u64,
+        pageins: u64,
+        pageouts: u64,
+        faults: u64,
+        cow_faults: u64,
+        lookups: u64,
+        hits: u64,
+        purges: u64,
+        purgeable_count: u32,
+        speculative_count: u32,
+        decompressions: u64,
+        compressions: u64,
+        swapins: u64,
+        swapouts: u64,
+        compressor_page_count: u32,
+        throttled_count: u32,
+        external_page_count: u32,
+        internal_page_count: u32,
+        total_uncompressed_pages_in_compressor: u64,
+    }
+    extern "C" {
+        fn mach_host_self() -> u32;
+        fn host_statistics64(host: u32, flavor: i32, info: *mut u8, count: *mut u32) -> i32;
+        fn sysctlbyname(
+            name: *const i8,
+            oldp: *mut u8,
+            oldlenp: *mut usize,
+            newp: *mut u8,
+            newlen: usize,
+        ) -> i32;
+    }
+    const HOST_VM_INFO64: i32 = 4;
+    unsafe {
+        let mut pagesize: u64 = 0;
+        let mut len = std::mem::size_of::<u64>();
+        if sysctlbyname(
+            c"hw.pagesize".as_ptr(),
+            (&mut pagesize as *mut u64).cast(),
+            &mut len,
+            std::ptr::null_mut(),
+            0,
+        ) != 0
+            || pagesize == 0
+        {
+            return None;
+        }
+        let mut stats = std::mem::MaybeUninit::<VmStatistics64>::uninit();
+        let mut count = (std::mem::size_of::<VmStatistics64>() / std::mem::size_of::<u32>()) as u32;
+        if host_statistics64(
+            mach_host_self(),
+            HOST_VM_INFO64,
+            stats.as_mut_ptr().cast(),
+            &mut count,
+        ) != 0
+        {
+            return None;
+        }
+        let stats = stats.assume_init();
+        let pages = stats.free_count as u64
+            + stats.inactive_count as u64
+            + stats.speculative_count as u64;
+        Some(pages.saturating_mul(pagesize))
+    }
 }
 
 #[cfg(windows)]

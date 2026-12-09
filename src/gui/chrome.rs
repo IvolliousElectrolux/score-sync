@@ -686,9 +686,13 @@ impl ScoreSyncApp {
         }
         if self.side_tool == SideTool::Project {
             // 底色: 左侧用蒙版同款预览 (只读), 设置在右侧面板.
+            let scale = self.device_scale;
             let canvas = self
                 .mask_tool
-                .update(cx, |m, cx| m.image_view(cx))
+                .update(cx, |m, cx| {
+                    m.set_device_scale(scale);
+                    m.image_view(cx)
+                })
                 .into_any_element();
             return div()
                 .id("left_workspace")
@@ -717,10 +721,15 @@ impl ScoreSyncApp {
         } else {
             match self.side_tool {
                 SideTool::Crop => self.image_view(cx).into_any_element(),
-                SideTool::Mask => self
-                    .mask_tool
-                    .update(cx, |m, cx| m.image_view(cx))
-                    .into_any_element(),
+                SideTool::Mask => {
+                    let scale = self.device_scale;
+                    self.mask_tool
+                        .update(cx, |m, cx| {
+                            m.set_device_scale(scale);
+                            m.image_view(cx)
+                        })
+                        .into_any_element()
+                }
                 SideTool::Project | SideTool::Video => unreachable!(),
             }
         };

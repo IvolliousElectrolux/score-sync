@@ -393,7 +393,7 @@ fn sb_square<T: 'static>(
                 },
                 move |bounds, _, window, _| {
                     if let Some(ref img) = img {
-                        let _ = window.paint_image(
+                        ui_kit::paint_image_logged(window, 
                             bounds,
                             bounds,
                             Corners::default(),
@@ -455,7 +455,7 @@ fn hue_bar<T: 'static>(
                 },
                 move |bounds, _, window, _| {
                     if let Some(ref img) = img {
-                        let _ = window.paint_image(
+                        ui_kit::paint_image_logged(window, 
                             bounds,
                             bounds,
                             Corners::default(),

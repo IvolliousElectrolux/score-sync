@@ -904,6 +904,20 @@ impl ui_kit::PointerGrab for MaskToolApp {
 impl MaskToolApp {
     /// 物理左键已经起来, 但拖动状态还在. 用当前指针位置结束.
     /// 渲染途中调用也安全: 这一帧会按松开后的状态画.
+    pub fn set_device_scale(&mut self, scale: f32) {
+        if scale.is_finite() && scale > 0.05 {
+            self.device_scale = scale;
+        }
+    }
+
+    /// 嵌入时宿主的 `Render` 才拿得到窗口焦点. 失焦时结束拖动.
+    pub fn end_drag_if_window_inactive(&mut self, active: bool, cx: &mut Context<Self>) {
+        if active || self.drag.is_none() {
+            return;
+        }
+        self.apply_mouse_up_at(point(px(0.0), px(0.0)), cx);
+    }
+
     fn drop_stale_drag(&mut self, position: Point<Pixels>, cx: &mut Context<Self>) -> bool {
         if !drag_is_stale(self.drag.is_some(), super::left_button_is_down()) {
             return false;
@@ -1161,26 +1175,30 @@ impl MaskToolApp {
             cx.stop_propagation();
             return;
         }
-        let factor = match ev.delta {
-            ScrollDelta::Pixels(p) => {
-                if f32::from(p.y) > 0.0 || f32::from(p.x) > 0.0 {
-                    1.15
-                } else {
-                    1.0 / 1.15
-                }
-            }
-            ScrollDelta::Lines(p) => {
-                if p.y > 0.0 || p.x > 0.0 {
-                    1.15
-                } else {
-                    1.0 / 1.15
-                }
-            }
-        };
-        let (sx, sy) = self.screen_in_view(ev.position);
+        self.zoom_at(ui_kit::scroll_zoom_factor(ev.delta), ev.position, cx);
+        cx.stop_propagation();
+    }
+
+    pub(super) fn on_pinch(
+        &mut self,
+        ev: &PinchEvent,
+        _window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        if !self.has_canvas_preview() {
+            return;
+        }
+        self.zoom_at(ui_kit::pinch_zoom_factor(ev.delta), ev.position, cx);
+        cx.stop_propagation();
+    }
+
+    fn zoom_at(&mut self, factor: f32, position: Point<Pixels>, cx: &mut Context<Self>) {
+        if !factor.is_finite() || (factor - 1.0).abs() < 0.0001 {
+            return;
+        }
+        let (sx, sy) = self.screen_in_view(position);
         let old = self.xform();
         let (ix, iy) = old.screen_to_image(sx, sy);
-
         let vw = f32::from(self.view_bounds.size.width);
         let vh = f32::from(self.view_bounds.size.height);
         let fit = if self.img_w > 0 && self.img_h > 0 && vw > 1.0 && vh > 1.0 {
@@ -1194,12 +1212,10 @@ impl MaskToolApp {
         self.user_zoomed = true;
         self.zoom = (current_zoom * factor).clamp(0.05, 40.0);
         let new_scale = fit * self.zoom;
-        // 保持鼠标下图像点不变
         self.pan.x = sx - (vw - self.img_w as f32 * new_scale) * 0.5 - ix * new_scale;
         self.pan.y = sy - (vh - self.img_h as f32 * new_scale) * 0.5 - iy * new_scale;
         self.clamp_pan();
         cx.notify();
-        cx.stop_propagation();
     }
     pub fn image_view(&mut self, cx: &mut Context<Self>) -> impl IntoElement {
         let ended_stale = self.drop_stale_drag(point(px(0.0), px(0.0)), cx);
@@ -1280,6 +1296,7 @@ impl MaskToolApp {
         let allow_tile_overflow = !self.preview_only || self.spread;
         let spread_paint = self.spread;
         let view_detail = self.view_detail.clone();
+        let packed_paint = self.packed_sheet.clone();
         let cursor = if self.host_pick_armed || self.eyedropper_armed {
             CursorStyle::Crosshair
         } else if self.preview_only {
@@ -1363,6 +1380,7 @@ impl MaskToolApp {
             .on_mouse_up(MouseButton::Left, cx.listener(Self::on_view_mouse_up))
             .on_mouse_up_out(MouseButton::Left, cx.listener(Self::on_view_mouse_up))
             .on_scroll(cx.listener(Self::on_scroll))
+            .on_pinch(cx.listener(Self::on_pinch))
             .on_drop(cx.listener(|this, paths: &ExternalPaths, _, cx| {
                 if this.preview_only {
                     return;
@@ -1423,9 +1441,10 @@ impl MaskToolApp {
                                 &view_detail,
                                 device_scale,
                                 spread_paint,
+                                packed_paint.as_ref(),
                             );
                         } else if let Some(ref img) = render {
-                            let _ = window.paint_image(
+                            ui_kit::paint_image_logged(window, 
                                 img_bounds,
                                 img_bounds,
                                 Corners::default(),
@@ -1445,7 +1464,7 @@ impl MaskToolApp {
                                     ),
                                 };
                                 let db = snap_device_bounds(db, device_scale);
-                                let _ = window.paint_image(
+                                ui_kit::paint_image_logged(window, 
                                     db,
                                     db,
                                     Corners::default(),
@@ -1874,10 +1893,37 @@ fn paint_live_block_tiles(
     details: &[PieceDetail],
     device_scale: f32,
     spread: bool,
+    packed: Option<&super::blocks::PackedSheet>,
 ) {
     if tiles.is_empty() {
         return;
     }
+    note_block_paint(tiles, details, device_scale, view_bounds, packed.is_some());
+    let paint_piece = |window: &mut Window, piece_bounds: Bounds<Pixels>, tile: &BlockTile| {
+        if let Some(sheet) = packed {
+            if let Some(image_bounds) = sheet.image_bounds(&tile.region_id, piece_bounds) {
+                ui_kit::paint_image_logged(
+                    window,
+                    piece_bounds,
+                    image_bounds,
+                    Corners::default(),
+                    sheet.image.clone(),
+                    0,
+                    false,
+                );
+                return;
+            }
+        }
+        ui_kit::paint_image_logged(
+            window,
+            piece_bounds,
+            piece_bounds,
+            Corners::default(),
+            tile.image.clone(),
+            0,
+            false,
+        );
+    };
     let scale = xform.scale;
     let cs = if content_scale > 0.0001 {
         content_scale
@@ -1927,7 +1973,7 @@ fn paint_live_block_tiles(
                 } else {
                     // 贴图已是目标页裁切, 铺满预览画布; 不再用完整底色的
                     // bg_left/bg_top 做原点平移 (那会把已裁画布再错位一次).
-                    let _ = window.paint_image(
+                    ui_kit::paint_image_logged(window, 
                         img_bounds,
                         img_bounds,
                         Corners::default(),
@@ -2011,16 +2057,9 @@ fn paint_live_block_tiles(
                         canvas_s(content_h as f32),
                     );
                     window.with_content_mask(Some(ContentMask { bounds: clip }), |window| {
-                        let _ = window.paint_image(
-                            piece_bounds,
-                            piece_bounds,
-                            Corners::default(),
-                            tile.image.clone(),
-                            0,
-                            false,
-                        );
+                        paint_piece(window, piece_bounds, tile);
                         for d in details.iter().filter(|d| d.region_id == tile.region_id) {
-                            let _ = window.paint_image(
+                            ui_kit::paint_image_logged(window, 
                                 snap_device_bounds(
                                     img_rect(
                                         origin_x + d.x as f32 * cs,
@@ -2121,16 +2160,9 @@ fn paint_live_block_tiles(
                     canvas_s(content_h as f32),
                 );
                 window.with_content_mask(Some(ContentMask { bounds: clip }), |window| {
-                    let _ = window.paint_image(
-                        piece_bounds,
-                        piece_bounds,
-                        Corners::default(),
-                        tile.image.clone(),
-                        0,
-                        false,
-                    );
+                    paint_piece(window, piece_bounds, tile);
                     for d in details.iter().filter(|d| d.region_id == tile.region_id) {
-                        let _ = window.paint_image(
+                        ui_kit::paint_image_logged(window, 
                             snap_device_bounds(
                                 img_rect(
                                     hx_block + d.x as f32 * cs,
@@ -2200,6 +2232,43 @@ fn paint_live_block_tiles(
             };
         }
     });
+}
+
+fn note_block_paint(
+    tiles: &[BlockTile],
+    details: &[PieceDetail],
+    device_scale: f32,
+    view_bounds: Bounds<Pixels>,
+    packed: bool,
+) {
+    if !ui_kit::trace_paint_enabled() {
+        return;
+    }
+    use std::sync::Mutex;
+    static LAST: std::sync::OnceLock<Mutex<String>> = std::sync::OnceLock::new();
+    let mut parts = Vec::new();
+    for tile in tiles {
+        let (tw, th) = tile.thumb.dimensions();
+        parts.push(format!(
+            "{} {}x{} thumb {}x{}",
+            tile.region_id, tile.width, tile.height, tw, th
+        ));
+    }
+    let line = format!(
+        "blocks n={} detail={} scale={device_scale:.2} view={}x{} packed={packed} {}",
+        tiles.len(),
+        details.len(),
+        f32::from(view_bounds.size.width),
+        f32::from(view_bounds.size.height),
+        parts.join(" | ")
+    );
+    let slot = LAST.get_or_init(|| Mutex::new(String::new()));
+    let mut last = slot.lock().unwrap_or_else(|err| err.into_inner());
+    if *last == line {
+        return;
+    }
+    *last = line.clone();
+    ui_kit::trace_paint(&line);
 }
 
 fn drag_kind_name(kind: &DragKind) -> &'static str {

@@ -59,7 +59,11 @@ pub fn process_memory() -> ProcessMem {
     {
         windows_process_memory().unwrap_or_default()
     }
-    #[cfg(not(windows))]
+    #[cfg(target_os = "macos")]
+    {
+        macos_process_memory().unwrap_or_default()
+    }
+    #[cfg(not(any(windows, target_os = "macos")))]
     {
         ProcessMem::default()
     }
@@ -109,6 +113,61 @@ pub fn release_unused_to_os() {
     #[cfg(windows)]
     {
         windows_heap_compact();
+    }
+    #[cfg(target_os = "macos")]
+    {
+        macos_heap_relief();
+    }
+}
+
+#[cfg(target_os = "macos")]
+fn macos_process_memory() -> Option<ProcessMem> {
+    #[repr(C)]
+    struct MachTaskBasicInfo {
+        virtual_size: u64,
+        resident_size: u64,
+        resident_size_max: u64,
+        user_time_sec: i32,
+        user_time_usec: i32,
+        system_time_sec: i32,
+        system_time_usec: i32,
+        policy: i32,
+        suspend_count: i32,
+    }
+    extern "C" {
+        fn mach_task_self() -> u32;
+        fn task_info(task: u32, flavor: i32, info: *mut u8, count: *mut u32) -> i32;
+    }
+    const MACH_TASK_BASIC_INFO: i32 = 20;
+    // sizeof(mach_task_basic_info) / sizeof(natural_t) on 64-bit.
+    const MACH_TASK_BASIC_INFO_COUNT: u32 = 12;
+    unsafe {
+        let mut info = std::mem::MaybeUninit::<MachTaskBasicInfo>::uninit();
+        let mut count = MACH_TASK_BASIC_INFO_COUNT;
+        if task_info(
+            mach_task_self(),
+            MACH_TASK_BASIC_INFO,
+            info.as_mut_ptr().cast(),
+            &mut count,
+        ) != 0
+        {
+            return None;
+        }
+        let info = info.assume_init();
+        Some(ProcessMem {
+            working_set: info.resident_size,
+            private: info.resident_size,
+        })
+    }
+}
+
+#[cfg(target_os = "macos")]
+fn macos_heap_relief() {
+    extern "C" {
+        fn malloc_zone_pressure_relief(zone: *mut std::ffi::c_void, goal: usize) -> usize;
+    }
+    unsafe {
+        let _ = malloc_zone_pressure_relief(std::ptr::null_mut(), 0);
     }
 }
 

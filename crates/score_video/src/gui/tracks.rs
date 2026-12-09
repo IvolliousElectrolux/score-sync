@@ -519,7 +519,7 @@ impl ScoreVideoApp {
         if apply_bg::is_primary_mod(&event.modifiers) {
             let mouse_x = f32::from(event.position.x);
             let anchor_t = self.x_to_time(mouse_x);
-            let factor = if delta_y > 0.0 { 1.15 } else { 1.0 / 1.15 };
+            let factor = ui_kit::scroll_zoom_factor_axis(delta_y);
             self.track_user_zoomed = true;
             self.px_per_sec = (self.px_per_sec * factor).max(min_pps);
             let origin_x = f32::from(self.tracks_bounds.origin.x);

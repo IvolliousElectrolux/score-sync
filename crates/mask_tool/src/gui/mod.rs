@@ -35,9 +35,33 @@ pub(crate) fn left_button_is_down() -> bool {
     {
         gpui_windows::left_button_is_down()
     }
-    #[cfg(not(windows))]
+    #[cfg(target_os = "macos")]
+    {
+        macos_left_button_is_down()
+    }
+    #[cfg(not(any(windows, target_os = "macos")))]
     {
         true
+    }
+}
+
+/// `NSEvent.pressedMouseButtons` 的 bit 0 是物理左键. 读不到时保持按住, 避免误结束拖动.
+#[cfg(target_os = "macos")]
+fn macos_left_button_is_down() -> bool {
+    #[link(name = "objc", kind = "dylib")]
+    extern "C" {
+        fn objc_getClass(name: *const i8) -> *mut std::ffi::c_void;
+        fn sel_registerName(name: *const i8) -> *mut std::ffi::c_void;
+        fn objc_msgSend(cls: *mut std::ffi::c_void, sel: *mut std::ffi::c_void) -> usize;
+    }
+    unsafe {
+        let class = objc_getClass(c"NSEvent".as_ptr());
+        if class.is_null() {
+            return true;
+        }
+        let sel = sel_registerName(c"pressedMouseButtons".as_ptr());
+        let bits = objc_msgSend(class, sel);
+        bits & 1 != 0
     }
 }
 
@@ -82,8 +106,9 @@ pub(crate) use gpui::{
     actions, canvas, div, point, prelude::*, px, quad, relative, rgb, size, App, Bounds,
     ContentMask, Context, Corners, CursorStyle, Entity, ExternalPaths, FocusHandle, Focusable,
     InteractiveElement, IntoElement, KeyBinding, LineCap, LineJoin, MouseButton, MouseDownEvent,
-    MouseMoveEvent, MouseUpEvent, PathBuilder, PathStyle, Pixels, Point, Render, RenderImage,
-    ScrollDelta, ScrollEvent, SharedString, StatefulInteractiveElement, StrokeOptions, Styled,
+    MouseMoveEvent, MouseUpEvent, PathBuilder, PathStyle, PinchEvent, Pixels, Point, Render,
+    RenderImage, ScrollDelta, ScrollEvent, SharedString, StatefulInteractiveElement,
+    StrokeOptions, Styled,
     Window, WindowBounds, WindowOptions,
 };
 pub(crate) use image::{Frame, ImageBuffer, Rgb, RgbaImage};
@@ -236,6 +261,10 @@ pub struct MaskToolApp {
     /// 各分块原始裁切的 GPU 贴图 (加载时上传一次, 拖动时只改绘制位置,
     /// 不再每帧把整张预览图重新上传图集).
     pub(crate) block_tiles: Vec<BlockTile>,
+    /// 窗口物理像素 / 逻辑像素. 视口 LOD 按它把缩略图密度换算到屏幕.
+    device_scale: f32,
+    /// `SCORE_SYNC_TILE_MODE=packed` 时, 一个组合的分块缩略图合成的单张纹理.
+    packed_sheet: Option<blocks::PackedSheet>,
     pub(crate) block_bg: Option<BlockBgTile>,
     /// 放大超过缩略图密度后, 视口内的原图裁块.
     view_detail: Vec<PieceDetail>,
@@ -400,6 +429,8 @@ impl MaskToolApp {
             block_shows_bg: false,
             content_scale: 1.0,
             block_tiles: Vec::new(),
+            device_scale: 1.0,
+            packed_sheet: None,
             view_detail: Vec::new(),
             detail_gen: 0,
             detail_pending: None,
@@ -663,8 +694,15 @@ impl Focusable for MaskToolApp {
 
 impl Render for MaskToolApp {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        if self.drag.is_some() && !window.is_window_active() {
+            self.apply_mouse_up_at(point(px(0.), px(0.)), cx);
+        }
+        let scale = window.scale_factor();
+        if scale.is_finite() && scale > 0.05 {
+            self.device_scale = scale;
+        }
         for img in self.take_gpu_drops() {
-            let _ = window.drop_image(img);
+            ui_kit::drop_gpu_image(window, img);
         }
         let title: SharedString = match &self.image_path {
             Some(p) => format!(

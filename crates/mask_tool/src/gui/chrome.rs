@@ -636,7 +636,7 @@ impl MaskToolApp {
                                                 origin: bounds.origin,
                                                 size: bounds.size,
                                             };
-                                            let _ = window.paint_image(
+                                            ui_kit::paint_image_logged(window, 
                                                 b,
                                                 b,
                                                 Corners::default(),
@@ -718,7 +718,7 @@ impl MaskToolApp {
                                                 origin: bounds.origin,
                                                 size: bounds.size,
                                             };
-                                            let _ = window.paint_image(
+                                            ui_kit::paint_image_logged(window, 
                                                 b,
                                                 b,
                                                 Corners::default(),
