@@ -242,7 +242,7 @@ checksum = "330a5ed07fa54e4702c9d6c4174f74427fc0ef6e214bbd677ae50a5099946470"
 
 [[package]]
 name = "apply_bg"
-version = "1.11.1"
+version = "1.11.2"
 dependencies = [
  "async-channel",
  "clap",
@@ -3931,7 +3931,7 @@ dependencies = [
 
 [[package]]
 name = "mask_tool"
-version = "1.11.1"
+version = "1.11.2"
 dependencies = [
  "apply_bg",
  "async-channel",
@@ -5048,7 +5048,7 @@ dependencies = [
 
 [[package]]
 name = "photo_edit"
-version = "1.11.1"
+version = "1.11.2"
 dependencies = [
  "apply_bg",
  "async-channel",
@@ -6042,7 +6042,7 @@ checksum = "94143f37725109f92c262ed2cf5e59bce7498c01bcc1502d7b9afe439a4e9f49"
 
 [[package]]
 name = "score_sync"
-version = "1.11.1"
+version = "1.11.2"
 dependencies = [
  "apply_bg",
  "async-channel",
@@ -6070,7 +6070,7 @@ dependencies = [
 
 [[package]]
 name = "score_video"
-version = "1.11.1"
+version = "1.11.2"
 dependencies = [
  "apply_bg",
  "async-channel",
@@ -7319,7 +7319,7 @@ dependencies = [
 
 [[package]]
 name = "ui_kit"
-version = "1.11.1"
+version = "1.11.2"
 dependencies = [
  "gpui-kit",
  "serde",
@@ -7517,7 +7517,7 @@ dependencies = [
 
 [[package]]
 name = "vector_edit"
-version = "1.11.1"
+version = "1.11.2"
 dependencies = [
  "apply_bg",
  "clap",

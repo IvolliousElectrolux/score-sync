@@ -396,6 +396,9 @@ impl ScoreSyncApp {
         if self.dialog.is_some() {
             return;
         }
+        if self.drag.is_some() && !ui_kit::in_pointer_grab() {
+            return;
+        }
         let (sx, sy) = self.screen_in_view(event.position);
         let xform = self.xform();
         let (ix, iy) = xform.screen_to_image(sx, sy);

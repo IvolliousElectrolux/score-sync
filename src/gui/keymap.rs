@@ -80,6 +80,8 @@ pub(crate) const COMMANDS: &[Command] = &[
     cmd("app.redo", Group::Global, &["primary-y", "primary-shift-z"]),
     cmd("app.help", Group::Global, &["h", "f1"]),
     cmd("app.settings", Group::Global, &["primary-,"]),
+    cmd("app.macro", Group::Global, &["primary-alt-r"]),
+    cmd("app.macro_mark", Group::Global, &["primary-alt-m"]),
     cmd("app.dump", Group::Global, &["primary-shift-m"]),
     cmd("app.confirm", Group::Global, &["enter"]),
     cmd("app.cancel", Group::Global, &["escape"]),
@@ -284,6 +286,8 @@ const INSTALL_ORDER: &[&str] = &[
     "spread.paste",
     "app.dump",
     "app.settings",
+    "app.macro",
+    "app.macro_mark",
 ];
 
 const fn cmd(id: &'static str, group: Group, defaults: &'static [&'static str]) -> Command {
@@ -773,7 +777,7 @@ fn contexts(id: &str) -> &'static [Option<&'static str>] {
         "app.new" | "app.open_project" | "app.save" | "app.save_as" => HOST_FILE,
         "app.undo" | "app.redo" => UNDO_CTX,
         "app.help" | "app.confirm" | "app.cancel" => HELP_CTX,
-        "app.settings" | "app.dump" => NONE_ONLY,
+        "app.settings" | "app.dump" | "app.macro" | "app.macro_mark" => NONE_ONLY,
         "organize.toggle" => ORGANIZE_TOGGLE,
         "organize.delete" | "organize.select_all" | "organize.copy" | "organize.paste" => ORGANIZE,
         id if id.starts_with("crop.") || id.starts_with("spread.") => CROP,
@@ -797,6 +801,8 @@ fn bind_id(id: &str, keys: &[String], out: &mut Vec<KeyBinding>) {
         "app.save_as" => bind_same(out, id, keys, SaveProjectAs),
         "app.help" => bind_same(out, id, keys, ShowHelp),
         "app.settings" => bind_same(out, id, keys, OpenSettings),
+        "app.macro" => bind_same(out, id, keys, ToggleMacroRecord),
+        "app.macro_mark" => bind_same(out, id, keys, MacroCheckpoint),
         "app.dump" => bind_same(out, id, keys, DumpMemory),
         "app.confirm" => bind_same(out, id, keys, ConfirmParamEdit),
         "app.cancel" => bind_same(out, id, keys, CancelParamEdit),

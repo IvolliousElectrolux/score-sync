@@ -12,6 +12,7 @@ pub(super) enum SettingsPage {
     Project,
     Prefs,
     Keys,
+    Debug,
 }
 
 #[derive(Clone, PartialEq, Eq)]
@@ -139,6 +140,7 @@ impl ScoreSyncApp {
             .child(self.settings_nav_item(SettingsPage::Project, page, cx))
             .child(self.settings_nav_item(SettingsPage::Prefs, page, cx))
             .child(self.settings_nav_item(SettingsPage::Keys, page, cx))
+            .child(self.settings_nav_item(SettingsPage::Debug, page, cx))
     }
 
     fn settings_nav_item(
@@ -153,6 +155,7 @@ impl ScoreSyncApp {
             SettingsPage::Project => t("settings.project"),
             SettingsPage::Prefs => t("settings.prefs"),
             SettingsPage::Keys => t("settings.keys"),
+            SettingsPage::Debug => t("settings.debug"),
         };
         div()
             .id(SharedString::from(format!("settings-nav-{page:?}")))
@@ -216,7 +219,68 @@ impl ScoreSyncApp {
                 SettingsPage::Project => self.settings_project(cx).into_any_element(),
                 SettingsPage::Prefs => self.settings_prefs(cx).into_any_element(),
                 SettingsPage::Keys => self.settings_keys(cx).into_any_element(),
+                SettingsPage::Debug => self.settings_debug(cx).into_any_element(),
             })
+    }
+
+    fn settings_debug(&self, cx: &mut Context<Self>) -> impl IntoElement {
+        let recording = crate::macro_log::is_recording();
+        let count = crate::macro_log::recording_event_count();
+        let embed = crate::macro_log::embed_files_enabled();
+        let start = t(if recording {
+            "settings.debug_stop"
+        } else {
+            "settings.debug_start"
+        });
+        let embed_label = t("settings.debug_embed");
+        let mark = t("settings.debug_mark");
+        let play = t("settings.debug_play");
+        div()
+            .id("settings_debug")
+            .flex_1()
+            .min_h_0()
+            .p_4()
+            .flex()
+            .flex_col()
+            .gap_2()
+            .overflow_y_scroll()
+            .child(div().text_sm().child(t("settings.debug_hint")))
+            .child(
+                div()
+                    .text_sm()
+                    .child(format!("{} {count}", t("settings.debug_events"))),
+            )
+            .child(self.settings_text_btn(
+                "macro-rec",
+                &start,
+                recording,
+                cx,
+                |this, _, cx| this.toggle_macro_record(cx),
+            ))
+            .child(self.settings_text_btn(
+                "macro-embed",
+                &embed_label,
+                embed,
+                cx,
+                |_, _, cx| {
+                    crate::macro_log::set_embed_files(!crate::macro_log::embed_files_enabled());
+                    cx.notify();
+                },
+            ))
+            .child(self.settings_text_btn(
+                "macro-mark",
+                &mark,
+                false,
+                cx,
+                |this, _, cx| this.macro_checkpoint(cx),
+            ))
+            .child(self.settings_text_btn(
+                "macro-play",
+                &play,
+                false,
+                cx,
+                |this, _, cx| this.pick_macro_replay(cx),
+            ))
     }
 
     fn settings_project(&self, cx: &mut Context<Self>) -> impl IntoElement {

@@ -26,6 +26,16 @@ jobs:
           cache-on-failure: "true"
           cache-workspace-crates: "true"
 
+      - name: FFmpeg for export tests
+        shell: pwsh
+        run: |
+          if (Get-Command ffmpeg -ErrorAction SilentlyContinue) {
+            ffmpeg -hide_banner -version
+            exit 0
+          }
+          choco install ffmpeg -y --no-progress
+          echo "C:\ProgramData\chocolatey\bin" | Out-File -FilePath $env:GITHUB_PATH -Append -Encoding utf8
+
       - name: Format
         continue-on-error: true
         run: cargo fmt --all -- --check

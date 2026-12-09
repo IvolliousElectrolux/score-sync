@@ -433,6 +433,10 @@ impl MaskToolApp {
         _window: &mut Window,
         cx: &mut Context<Self>,
     ) {
+        // 捕获阶段已经跟过这次拖动. 画布若再收到同一颗移动, 不能再算一遍.
+        if self.drag.is_some() && !ui_kit::in_pointer_grab() {
+            return;
+        }
         let shift = ev.modifiers.shift;
         if shift != self.last_shift {
             self.last_shift = shift;
@@ -877,6 +881,23 @@ impl MaskToolApp {
         }
         self.apply_mouse_up_at(ev.position, cx);
     }
+}
+
+impl ui_kit::PointerGrab for MaskToolApp {
+    fn grab_active(&self) -> bool {
+        self.drag.is_some()
+    }
+
+    fn grab_move(&mut self, ev: &MouseMoveEvent, window: &mut Window, cx: &mut Context<Self>) {
+        self.on_view_mouse_move(ev, window, cx);
+    }
+
+    fn grab_up(&mut self, ev: &MouseUpEvent, window: &mut Window, cx: &mut Context<Self>) {
+        self.on_view_mouse_up(ev, window, cx);
+    }
+}
+
+impl MaskToolApp {
 
     /// 物理左键已经起来, 但拖动状态还在. 用当前指针位置结束.
     /// 渲染途中调用也安全: 这一帧会按松开后的状态画.
@@ -1227,7 +1248,6 @@ impl MaskToolApp {
         let guide_selected = self.guide_selected.clone();
         let guide_hover = self.guide_hover;
         let freeze = self.block_drag_freeze;
-        let track_outside = self.tracks_pointer_outside_view();
         // 拖动中即使没有新的鼠标消息也要再画一帧, 才能发现物理按键已经起来.
         // 刚在这一帧清掉的拖动再请求一次, 把渲染途中吞掉的刷新补上.
         let drag_alive = self.drag.is_some() || ended_stale;
@@ -1362,38 +1382,8 @@ impl MaskToolApp {
                         if drag_alive {
                             window.request_animation_frame();
                         }
-                        // 分块上下界拖出画布后, 元素级 on_mouse_move 不再投递.
-                        // 捕获阶段不看命中, 离开画布仍跟手. 结束只认 mouse up,
-                        // 和滚动条一样, 不用 dragging() 猜松开.
-                        if track_outside {
-                            let move_entity = track_entity.clone();
-                            window.on_mouse_event(move |ev: &MouseMoveEvent, phase, _, cx| {
-                                if phase != DispatchPhase::Capture {
-                                    return;
-                                }
-                                move_entity.update(cx, |this, cx| {
-                                    let x = f32::from(ev.position.x);
-                                    let y = f32::from(ev.position.y);
-                                    if this.pointer_in_view(x, y) {
-                                        return;
-                                    }
-                                    let _ = this.follow_block_drag(x, y, cx);
-                                });
-                            });
-                            let up_entity = track_entity.clone();
-                            window.on_mouse_event(move |ev: &MouseUpEvent, phase, _, cx| {
-                                if phase != DispatchPhase::Capture
-                                    || ev.button != MouseButton::Left
-                                {
-                                    return;
-                                }
-                                up_entity.update(cx, |this, cx| {
-                                    if this.tracks_pointer_outside_view() {
-                                        this.apply_mouse_up_at(ev.position, cx);
-                                    }
-                                });
-                            });
-                        }
+                        // 拖出画布, 压在菜单栏或别的面板上时, 元素级鼠标事件会停.
+                        ui_kit::install_pointer_grab(window, track_entity);
                         let device_scale = window.scale_factor();
                         let vw = f32::from(bounds.size.width);
                         let vh = f32::from(bounds.size.height);

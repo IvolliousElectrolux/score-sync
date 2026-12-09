@@ -39,6 +39,7 @@ mod geometry;
 mod gestures;
 mod global;
 mod input;
+mod input_tap;
 mod inspector;
 mod interactive;
 mod key_dispatch;
@@ -131,6 +132,7 @@ pub use gpui_macros::{
 pub use gpui_shared_string::*;
 pub use gpui_util::arc_cow::ArcCow;
 pub use input::*;
+pub use input_tap::{set_input_observer, set_replay_suppressed, set_text_observer};
 pub use inspector::*;
 pub use interactive::*;
 pub use keymap::*;

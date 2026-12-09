@@ -622,7 +622,8 @@ cd "$SRC/ffmpeg"
 # 覆盖现有导入格式的边界: wav (含 24bit/float/adpcm), mp3, flac,
 # ogg (vorbis/opus/speex/flac), m4a/m4b/aac/mp4/mov (aac / HE-AAC / alac).
 # 画面编码 AVC / HEVC / AV1. 不解码任何视频. 硬件编码器按平台加, 运行时再探测驱动.
-# 软件 libx265 / libsvtav1 给静止页: 一帧撑住整段时长, 不重复送进硬件编码器.
+# 软件 libx265 / libsvtav1 给没有硬件编码器时的静止页和转场.
+# 静止页用 tpad 把一帧克隆成导出帧率, 编码器写关键帧加预测帧, 不再改样品表.
 ENCODERS="libx264,libx265,libsvtav1"
 if [ "$WANT_QSV" = 1 ]; then ENCODERS="$ENCODERS,h264_qsv,hevc_qsv,av1_qsv"; fi
 if [ "$WANT_NVENC" = 1 ]; then ENCODERS="$ENCODERS,h264_nvenc,hevc_nvenc,av1_nvenc"; fi
@@ -635,7 +636,7 @@ DECODERS="$DECODERS,pcm_s16le,pcm_s16be,pcm_s24le,pcm_s24be,pcm_s32le,pcm_s32be"
 DECODERS="$DECODERS,pcm_f32le,pcm_f32be,pcm_f64le,pcm_u8,pcm_alaw,pcm_mulaw"
 DECODERS="$DECODERS,pcm_s16le_planar,pcm_s24le_planar,pcm_s32le_planar"
 DECODERS="$DECODERS,adpcm_ima_wav,adpcm_ms,adpcm_ima_qt,rawvideo"
-# concat: 静止页各编成一帧后按脚本拼接, 不再把同一张图按帧数重复送进编码器.
+# concat: 各页编完后按脚本拼接. tpad 把静止页的一帧克隆成导出帧率.
 DEMUXERS="rawvideo,lavfi,mov,mp3,aac,flac,ogg,wav,w64,aiff,matroska,concat"
 # CLI 是 `-f s16le`, configure 组件名是 `pcm_s16le` (见 libavformat/Makefile).
 # 写成 s16le 会被 --disable-everything 静默丢掉, 预览管道就没有 raw PCM muxer.
@@ -643,7 +644,7 @@ MUXERS="mp4,mov,ipod,matroska,wav,pcm_s16le,flac,null,adts"
 PARSERS="aac,aac_latm,mpegaudio,flac,vorbis,opus,h264,hevc,av1"
 BSFS="aac_adtstoasc,extract_extradata"
 FILTERS="buffer,buffersink,abuffer,abuffersink,format,scale,aformat,aresample"
-FILTERS="$FILTERS,atrim,setpts,asetpts,apad,concat,atempo,anull,anullsrc"
+FILTERS="$FILTERS,atrim,setpts,asetpts,apad,concat,atempo,anull,anullsrc,tpad"
 
 ff_cfg=(
   --prefix="$PREFIX"

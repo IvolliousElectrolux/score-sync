@@ -672,18 +672,20 @@ impl ScoreSyncApp {
         Self::spawn_native_dialog(
             cx,
             || {
-                rfd::FileDialog::new()
-                    .set_title("打开图片 / PDF (可多选)")
-                    .add_filter(
-                        "图片 / PDF",
-                        &["png", "jpg", "jpeg", "tif", "tiff", "bmp", "webp", "pdf"],
-                    )
-                    .add_filter("PDF", &["pdf"])
-                    .add_filter(
-                        "图片",
-                        &["png", "jpg", "jpeg", "tif", "tiff", "bmp", "webp"],
-                    )
-                    .pick_files()
+                crate::macro_log::intercept_paths("import", || {
+                    rfd::FileDialog::new()
+                        .set_title("打开图片 / PDF (可多选)")
+                        .add_filter(
+                            "图片 / PDF",
+                            &["png", "jpg", "jpeg", "tif", "tiff", "bmp", "webp", "pdf"],
+                        )
+                        .add_filter("PDF", &["pdf"])
+                        .add_filter(
+                            "图片",
+                            &["png", "jpg", "jpeg", "tif", "tiff", "bmp", "webp"],
+                        )
+                        .pick_files()
+                })
             },
             |this, files, cx| {
                 if let Some(paths) = files {

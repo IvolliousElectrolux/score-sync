@@ -3,6 +3,59 @@
 use super::ScoreSyncApp;
 use super::*;
 
+fn host_drag_leaves_its_panel(drag: &Option<DragKind>) -> bool {
+    matches!(
+        drag,
+        Some(
+            DragKind::Scrollbar { .. }
+                | DragKind::SideResize { .. }
+                | DragKind::TabHScroll { .. }
+                | DragKind::BgPaletteSb
+                | DragKind::BgPaletteHue
+                | DragKind::TabReorder { .. }
+                | DragKind::MemberReorder { .. }
+                | DragKind::GroupReorder { .. }
+                | DragKind::PagePan { .. }
+                | DragKind::Edge { .. }
+                | DragKind::AddBlock { .. }
+        )
+    )
+}
+
+impl ui_kit::PointerGrab for ScoreSyncApp {
+    fn grab_active(&self) -> bool {
+        host_drag_leaves_its_panel(&self.drag)
+    }
+
+    fn grab_move(&mut self, ev: &MouseMoveEvent, window: &mut Window, cx: &mut Context<Self>) {
+        if self.has_modal_overlay(cx) && !matches!(self.drag, Some(DragKind::Scrollbar { .. })) {
+            return;
+        }
+        if matches!(
+            self.drag,
+            Some(DragKind::PagePan { .. } | DragKind::Edge { .. } | DragKind::AddBlock { .. })
+        ) {
+            self.on_view_mouse_move(ev, window, cx);
+            return;
+        }
+        self.apply_host_drag_at(f32::from(ev.position.x), f32::from(ev.position.y), cx);
+    }
+
+    fn grab_up(&mut self, ev: &MouseUpEvent, window: &mut Window, cx: &mut Context<Self>) {
+        if self.has_modal_overlay(cx) && !matches!(self.drag, Some(DragKind::Scrollbar { .. })) {
+            return;
+        }
+        if matches!(
+            self.drag,
+            Some(DragKind::PagePan { .. } | DragKind::Edge { .. } | DragKind::AddBlock { .. })
+        ) {
+            self.on_view_mouse_up(ev, window, cx);
+            return;
+        }
+        self.finish_host_drag_at(f32::from(ev.position.x), f32::from(ev.position.y), cx);
+    }
+}
+
 impl ScoreSyncApp {
     pub(super) fn apply_side_resize(&mut self, mouse_x: f32, cx: &mut Context<Self>) {
         let Some(DragKind::SideResize { start_x, start_w }) = self.drag else {
@@ -71,46 +124,6 @@ impl ScoreSyncApp {
             _ => {}
         }
         self.finish_host_drag_at(x, y, cx);
-    }
-
-    /// 分块拖动时, 指针在菜单栏或窗口外也要跟手.
-    /// 画布矩形内不转发移动, 避免和画布自己的移动各算一次. 结束只认松开.
-    pub(super) fn forward_block_drag(
-        &mut self,
-        x: f32,
-        y: f32,
-        left_down: bool,
-        is_up: bool,
-        cx: &mut Context<Self>,
-    ) {
-        if !matches!(self.side_tool, SideTool::Mask | SideTool::Project) {
-            return;
-        }
-        self.mask_tool.update(cx, |m, cx| {
-            if is_up {
-                if m.tracks_pointer_outside_view() || m.needs_root_move_forward() {
-                    m.root_mouse_up(x, y, cx);
-                }
-                return;
-            }
-            if m.tracks_pointer_outside_view() {
-                if !m.pointer_in_view(x, y) {
-                    let _ = m.follow_block_drag(x, y, cx);
-                }
-                return;
-            }
-            if !m.needs_root_move_forward() {
-                return;
-            }
-            if !left_down {
-                m.root_mouse_up(x, y, cx);
-                return;
-            }
-            if m.pointer_in_view(x, y) {
-                return;
-            }
-            m.root_mouse_move(x, y, true, cx);
-        });
     }
 
     /// 指针正停在列表, 页签或侧栏上. 这些层挡住根节点, 滚动条靠这里继续跟.
@@ -374,6 +387,7 @@ impl ScoreSyncApp {
         canvas(
             |_, _, _| {},
             move |_, _, window, _cx| {
+                ui_kit::install_pointer_grab(window, entity.clone());
                 let entity_m = entity.clone();
                 window.on_mouse_event(move |ev: &MouseMoveEvent, phase, window, cx| {
                     if phase != DispatchPhase::Bubble || window.is_window_hovered() {
@@ -384,31 +398,6 @@ impl ScoreSyncApp {
                     let left_down = ev.dragging();
                     entity_m.update(cx, |this, cx| {
                         this.handle_outside_window_mouse_move(x, y, left_down, cx);
-                    });
-                });
-                // 菜单栏盖住根节点时, 冒泡阶段的松开到不了画布.
-                // 捕获阶段不看悬停, 分块拖动在这里结束.
-                let entity_cap = entity.clone();
-                window.on_mouse_event(move |ev: &MouseMoveEvent, phase, _, cx| {
-                    if phase != DispatchPhase::Capture {
-                        return;
-                    }
-                    let x = f32::from(ev.position.x);
-                    let y = f32::from(ev.position.y);
-                    let left_down = ev.dragging();
-                    entity_cap.update(cx, |this, cx| {
-                        this.forward_block_drag(x, y, left_down, false, cx);
-                    });
-                });
-                let entity_up = entity.clone();
-                window.on_mouse_event(move |ev: &MouseUpEvent, phase, _, cx| {
-                    if phase != DispatchPhase::Capture || ev.button != MouseButton::Left {
-                        return;
-                    }
-                    let x = f32::from(ev.position.x);
-                    let y = f32::from(ev.position.y);
-                    entity_up.update(cx, |this, cx| {
-                        this.forward_block_drag(x, y, false, true, cx);
                     });
                 });
                 let entity_u = entity.clone();

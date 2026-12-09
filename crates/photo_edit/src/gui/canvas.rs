@@ -207,6 +207,7 @@ impl PhotoEditApp {
                 {
                     let slider_entity = cx.entity().clone();
                     move |bounds, _, window, app| {
+                    ui_kit::install_pointer_grab(window, slider_entity.clone());
                     if let Some(kind) = slider_entity.update(app, |this, _| match this.drag {
                         Some(DragKind::Slider(kind)) => Some(kind),
                         _ => None,
@@ -1244,6 +1245,9 @@ b, Corners::default(), tex, 0, false);
     }
 
     fn on_mouse_move(&mut self, ev: &MouseMoveEvent, window: &mut Window, cx: &mut Context<Self>) {
+        if self.drag.is_some() && !ui_kit::in_pointer_grab() {
+            return;
+        }
         self.last_shift = ev.modifiers.shift;
         let alt = ev.modifiers.alt;
         let alt_changed = self.clone_alt != alt;
@@ -2243,6 +2247,27 @@ fn paint_source_cross(window: &mut Window, cx: f32, cy: f32, half: f32, style: R
     }
     paint_line(window, cx - half, cy, cx + half, cy, w, ring);
     paint_line(window, cx, cy - half, cx, cy + half, w, ring);
+}
+
+impl ui_kit::PointerGrab for PhotoEditApp {
+    fn grab_active(&self) -> bool {
+        self.drag.is_some()
+    }
+
+    fn grab_move(&mut self, ev: &MouseMoveEvent, window: &mut Window, cx: &mut Context<Self>) {
+        self.on_mouse_move(ev, window, cx);
+    }
+
+    fn grab_up(&mut self, ev: &MouseUpEvent, window: &mut Window, cx: &mut Context<Self>) {
+        if ev.button == MouseButton::Middle {
+            if matches!(self.drag, Some(DragKind::Pan { .. })) {
+                self.drag = None;
+                self.notify_nav(cx);
+            }
+            return;
+        }
+        self.on_mouse_up(ev, window, cx);
+    }
 }
 
 #[cfg(test)]

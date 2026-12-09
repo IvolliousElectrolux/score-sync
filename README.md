@@ -52,7 +52,7 @@ macOS 成品不 UPX (Gatekeeper); Windows / Linux 会 UPX.
 
 | 场景 | sidecar 做什么 |
 |------|----------------|
-| 导出画面 | 按时间轴一段段读图, 内存里同时只留当前页和转场要用的另一页. 编码可选 AVC / HEVC / AV1, 后两者只在本机硬件编码器探测通过后出现. sidecar 有 `concat` 解复用器时, 静止段只编一帧, 再按导出帧率把这一帧重复这一页的帧数, 转场逐帧, 然后 `concat` 复制拼起来, 时长仍落在帧网格上. 本机硬件编码器可用时, 静止和转场都走这块显卡: 静止帧按导出帧率编一帧 (硬件拒收 `fps/帧数`), 再按同一帧率把这一帧重复这一页的帧数, 这样码流里的帧率和容器一致. 硬件编码或改时长失败, 整条时间轴改回同编码的软件编码器 (`libx264` / `libx265` / `libsvtav1`, 静止段 `-framerate fps/帧数`), 不会把硬件段和软件段拼在一起. 没有 `concat` 时退回按帧写 stdin, 像素已经是编码器要的 `nv12` / `yuv420p`. 硬件编码器按厂商: NVIDIA `*_nvenc`, AMD `*_amf`, Intel `*_qsv`, Windows 再试 `*_mf`, macOS `*_videotoolbox`. 这版 ffmpeg 没有 `av1_mf` 和 `av1_videotoolbox`. 探测或正式编码失败退回同编码的软件编码器. `SCORE_SYNC_VIDEO_ENCODER` 可指定具体名字, 如 `h264_qsv` / `hevc_nvenc` / `av1_amf` |
+| 导出画面 | 按时间轴一段段读图, 内存里同时只留当前页和转场要用的另一页. 编码可选 AVC / HEVC / AV1, 后两者只在本机硬件编码器探测通过后出现. sidecar 有 `concat` 解复用器时, 静止段只送一帧, `tpad` 按导出帧率克隆成这一页的帧数 (没有 `tpad` 时在管道里重复送同一帧), 编码器写成 1 个关键帧加几乎为空的预测帧, 大约每 30 秒一个关键帧; 转场逐帧. 然后 `concat` 复制拼起来, 容器和码流都是一帧 1/fps. 不在样品表里把同一份关键帧重复 N 次, 否则拼接时每份都会原样落盘, 体积按帧数膨胀. 本机硬件编码器可用时, 静止和转场都走这块显卡. 硬件失败则整条时间轴改回同编码的软件编码器 (`libx264` / `libx265` / `libsvtav1`), 帧数不变, 不会把硬件段和软件段拼在一起. 没有 `concat` 时退回按帧写 stdin, 像素已经是编码器要的 `nv12` / `yuv420p`. 硬件编码器按厂商: NVIDIA `*_nvenc`, AMD `*_amf`, Intel `*_qsv`, Windows 再试 `*_mf`, macOS `*_videotoolbox`. 这版 ffmpeg 没有 `av1_mf` 和 `av1_videotoolbox`. 探测或正式编码失败退回同编码的软件编码器. `SCORE_SYNC_VIDEO_ENCODER` 可指定具体名字, 如 `h264_qsv` / `hevc_nvenc` / `av1_amf` |
 | 导出音频 | MP4: `aac`; MKV: `flac`. 多段: `filter_complex` 里 `atrim` / `asetpts` / `aformat` / `apad` / `concat`. 无音轨: `lavfi` `anullsrc` |
 | 预览解码 | FLAC, 16-bit WAV, mp3, ogg, m4a/aac 在进程内按采样点跳转, 不再为每次播放新开 ffmpeg. FLAC 自带 SEEKTABLE 且间隔不超过 4 秒时直接用这张表; 没有表, 或间隔更大, 则导入后在后台记下每一帧的文件偏移. 表还没好就按下播放时, 进度条停住并显示剩余时间, 好了之后声音和进度条一起走. 打不开的格式才退回 ffmpeg 管道, 进度条同样等出声后再走. m4a/aac/mp4/mov 仍会另转一份临时 WAV 给波形 |
 | 预览倍速 | 进程内重叠相加, 音调不变, 不新开 ffmpeg. 这一路打不开时才用 `-af atempo` (单级 0.5–2, 3x 拆成两级). 导出仍是 1x |
@@ -64,7 +64,7 @@ macOS 成品不 UPX (Gatekeeper); Windows / Linux 会 UPX.
 - 解码: `aac` / HE-AAC / `alac` / `mp3` / `flac` / `vorbis` / `opus` / `speex` / 多种 PCM 与 wav-ADPCM / `rawvideo`. **没有视频解码器** (含 h264)
 - 解复用: `rawvideo`, `lavfi`, `mov` (mp4/m4a/m4b), `mp3`, `aac`, `flac`, `ogg`, `wav`, `w64`, `aiff`, `matroska`, `concat`
 - 复用: `mp4`, `mov`, `ipod`, `matroska`, `wav`, `pcm_s16le` (CLI `-f s16le`), `flac`, `null`, `adts`
-- 滤镜: `format`, `scale`, `aformat`, `aresample`, `atrim`, `setpts`, `asetpts`, `apad`, `concat`, `atempo`, `anull`, `anullsrc` 以及 buffer 类
+- 滤镜: `format`, `scale`, `aformat`, `aresample`, `atrim`, `setpts`, `asetpts`, `apad`, `concat`, `atempo`, `anull`, `anullsrc`, `tpad` 以及 buffer 类
 - 协议: `file`, `pipe`, `fd` (FFmpeg 7.1 把 `-i -` 当成 `fd`, 缺了 stdin 编码会 `Protocol not found`)
 - 设备: `lavfi` indev (静音轨)
 
@@ -163,6 +163,11 @@ score_sync/           # 主程序 (本仓库根, Cargo workspace)
   `W` 刷入下一张, `X` 交叠下一张 (特效轨道有选区时从选区开头持续到结束, 播放头不动; 否则在播放头切页并附 1 秒), `I`/`O` 标记淡入/淡出, 轨道区 `Ctrl+滚轮` 缩放; 预览按素材自身比例装进 16:9, 不拉扁
 
 ## 版本摘要
+
+### 1.11.2
+- 视频: 静止页按导出帧率展开成真实帧 (1 个关键帧加预测帧), 不再把同一份关键帧重复写进文件. 旧的裁剪版 ffmpeg 没有 `tpad` 时改为在管道里重复送这一帧, 体积同样不会按帧数膨胀
+- 拖动: 分块, 蒙版和修图的拖动移出面板后仍然跟着指针, 松开即结束
+- 调试: 设置 > 调试 可以录制 / 重放 `.ssmacro`. `Ctrl+Alt+R` 开始或停止, `Ctrl+Alt+M` 记下检查点
 
 ### 1.10.3
 - macOS: 放到后台后再从 Dock 或图标打开, 窗口会回到前面. 最小化或红按钮关掉之后再点, 也会重新出现

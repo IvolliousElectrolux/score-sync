@@ -2278,6 +2278,7 @@ impl PlatformInputHandler {
     }
 
     pub fn replace_text_in_range(&mut self, replacement_range: Option<Range<usize>>, text: &str) {
+        crate::input_tap::observe_text(text);
         self.cx
             .update(|window, cx| {
                 self.handler
@@ -2292,6 +2293,7 @@ impl PlatformInputHandler {
         new_text: &str,
         new_selected_range: Option<Range<usize>>,
     ) {
+        crate::input_tap::observe_text(new_text);
         self.cx
             .update(|window, cx| {
                 self.handler.replace_and_mark_text_in_range(

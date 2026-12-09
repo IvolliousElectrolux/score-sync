@@ -125,6 +125,7 @@ impl VectorEditApp {
                         });
                     },
                     move |bounds, _, window, app| {
+                        ui_kit::install_pointer_grab(window, paint_entity.clone());
                         paint_checker(window, bounds, backdrop);
                         let xform = Xform::compute(cw, ch, bounds, zoom, pan, user_zoomed);
                         let device_scale = window.scale_factor();
@@ -933,6 +934,9 @@ b, gpui::Corners::default(), tex.clone(), 0, false);
     }
 
     fn on_move(&mut self, ev: &MouseMoveEvent, _: &mut Window, cx: &mut Context<Self>) {
+        if self.drag.is_some() && !ui_kit::in_pointer_grab() {
+            return;
+        }
         self.shift_down = ev.modifiers.shift;
         self.alt_down = ev.modifiers.alt;
         self.ctrl_down = apply_bg::is_primary_mod(&ev.modifiers);
@@ -2060,6 +2064,20 @@ fn paint_poly(
     }
     if let Ok(path) = b.build() {
         window.paint_path(path, rgb(0x0284c7));
+    }
+}
+
+impl ui_kit::PointerGrab for VectorEditApp {
+    fn grab_active(&self) -> bool {
+        self.drag.is_some()
+    }
+
+    fn grab_move(&mut self, ev: &MouseMoveEvent, window: &mut Window, cx: &mut Context<Self>) {
+        self.on_move(ev, window, cx);
+    }
+
+    fn grab_up(&mut self, ev: &MouseUpEvent, window: &mut Window, cx: &mut Context<Self>) {
+        self.on_up(ev, window, cx);
     }
 }
 

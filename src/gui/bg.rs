@@ -839,7 +839,10 @@ impl ScoreSyncApp {
                         )
                         .set_directory(start.parent().unwrap_or(Path::new(".")));
                 }
-                dialog.pick_file()
+                crate::macro_log::intercept_paths("bg", || {
+                    dialog.pick_file().map(|path| vec![path])
+                })
+                .and_then(|paths| paths.into_iter().next())
             },
             |this, picked, cx| {
                 if let Some(p) = picked {

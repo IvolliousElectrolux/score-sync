@@ -26,6 +26,7 @@ mod lists;
 mod mem;
 mod page_organize;
 mod pdf_import;
+mod replay;
 mod photo;
 mod settings;
 mod spread_view;
@@ -53,6 +54,8 @@ actions!(
         SaveProjectAs,
         DetectPage,
         DetectAll,
+        ToggleMacroRecord,
+        MacroCheckpoint,
         ToggleAddBlock,
         ToggleSplitBlock,
         MergeSelected,
@@ -925,6 +928,12 @@ impl Render for ScoreSyncApp {
             .on_action(
                 cx.listener(|this, _: &SaveProject, window, cx| this.save_project(window, cx)),
             )
+            .on_action(cx.listener(|this, _: &ToggleMacroRecord, _, cx| {
+                this.toggle_macro_record(cx);
+            }))
+            .on_action(cx.listener(|this, _: &MacroCheckpoint, _, cx| {
+                this.macro_checkpoint(cx);
+            }))
             .on_action(
                 cx.listener(|this, _: &SaveProjectAs, window, cx| this.save_project_as(window, cx)),
             )
@@ -1388,7 +1397,15 @@ impl Render for ScoreSyncApp {
                                     .min_w(px(0.))
                                     .overflow_hidden()
                                     .whitespace_nowrap()
-                                    .child(title_core),
+                                    .child({
+                                        let text: SharedString = if crate::macro_log::is_recording()
+                                        {
+                                            format!("● {title_core}").into()
+                                        } else {
+                                            title_core
+                                        };
+                                        text
+                                    }),
                             )
                             .when(opening, |d| {
                                 d.child(
@@ -1552,9 +1569,18 @@ fn open_main_window(
                 app.focus_handle.focus(window, cx);
                 app
             });
+            gpui::set_input_observer(Some(Box::new(|event| {
+                crate::macro_log::observe_platform(event);
+            })));
+            gpui::set_text_observer(Some(Box::new(|text| {
+                crate::macro_log::observe_text(text);
+            })));
             entity.update(cx, |app, cx| {
                 app.watch_window_placement(window, cx);
                 app.watch_opened_urls(open_rx, cx);
+                if let Some((path, opts)) = crate::macro_log::take_cli_replay() {
+                    app.start_macro_replay(path, opts, cx);
+                }
             });
             let weak = entity.downgrade();
             window.on_window_should_close(cx, move |window, cx| {

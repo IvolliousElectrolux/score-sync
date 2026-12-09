@@ -725,10 +725,14 @@ impl ScoreSyncApp {
         Self::spawn_native_dialog(
             cx,
             || {
-                rfd::FileDialog::new()
-                    .set_title("打开工程")
-                    .add_filter("Score Sync 工程", &["staffcrop"])
-                    .pick_file()
+                crate::macro_log::intercept_paths("open_project", || {
+                    rfd::FileDialog::new()
+                        .set_title("打开工程")
+                        .add_filter("Score Sync 工程", &["staffcrop"])
+                        .pick_file()
+                        .map(|path| vec![path])
+                })
+                .and_then(|paths| paths.into_iter().next())
             },
             |this, file, cx| {
                 if let Some(path) = file {
@@ -739,6 +743,7 @@ impl ScoreSyncApp {
     }
 
     pub(super) fn open_project_path(&mut self, path: PathBuf, cx: &mut Context<Self>) {
+        crate::macro_log::note_opened_file("project", &path);
         if self.opening || self.saving {
             self.status = "工程读写进行中, 请稍候…".into();
             self.hint = self.status.clone();
@@ -1067,7 +1072,10 @@ impl ScoreSyncApp {
                 if let Some(name) = start_name {
                     dlg = dlg.set_file_name(name);
                 }
-                dlg.save_file()
+                crate::macro_log::intercept_paths("save_project", || {
+                    dlg.save_file().map(|path| vec![path])
+                })
+                .and_then(|paths| paths.into_iter().next())
             },
             |this, path, cx| {
                 if let Some(path) = path {
@@ -1191,9 +1199,13 @@ impl ScoreSyncApp {
         Self::spawn_native_dialog(
             cx,
             || {
-                rfd::FileDialog::new()
-                    .set_title("选择导出目录")
-                    .pick_folder()
+                crate::macro_log::intercept_paths("export_dir", || {
+                    rfd::FileDialog::new()
+                        .set_title("选择导出目录")
+                        .pick_folder()
+                        .map(|path| vec![path])
+                })
+                .and_then(|paths| paths.into_iter().next())
             },
             |this, out, cx| {
                 let Some(out) = out else {

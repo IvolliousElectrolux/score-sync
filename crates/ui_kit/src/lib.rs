@@ -1,7 +1,12 @@
 //! 主题, 语言, 菜单键位提示. 主程序和各个嵌入面板共用.
 
+mod busy;
 mod i18n;
+mod pointer_grab;
 mod theme;
+
+pub use busy::{busy_count, BusyGuard};
+pub use pointer_grab::{button_keeps_grab, in_pointer_grab, install_pointer_grab, PointerGrab};
 
 pub use i18n::{language_code, parse_language, t, t_src, Language};
 pub use theme::{card, chrome, on_accent, overlay, parse_theme_id, preset, Theme, THEME_IDS};
